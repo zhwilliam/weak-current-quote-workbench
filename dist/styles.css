@@ -18,3 +18,16 @@
 .ai-section .quote-table{min-width:0}
 .ai-section .quote-table td{font-size:10px;padding:7px 8px}
 .calc-table td:first-child{white-space:nowrap;font-weight:600;color:#314054}
+.terms-grid.five-col,.terms-grid{grid-template-columns:repeat(5,1fr)}
+.template-hint{font-size:10px;color:#8a94a3;padding:0 19px 14px;line-height:1.7}
+.paper-table tr.paper-section td{background:#dfeaf4;font-weight:700;color:#173f68}
+.paper-table tr.paper-subtotal td{background:#f2f7fb;font-weight:700}
+.paper-summary{width:100%;border-collapse:collapse;margin:16px 0 6px}
+.paper-summary th{background:#173f68;color:#fff;font-size:10px;padding:7px 8px;border:1px solid #173f68;text-align:left}
+.paper-summary td{font-size:10px;padding:7px 8px;border:1px solid #acb7c2}
+.paper-summary td.num{text-align:right}
+.fee-breakdown{margin:12px 0 0;border-top:1px dashed #dfe4e9;padding-top:12px}
+.fee-breakdown:empty{display:none}
+.fee-breakdown h4{font-size:11px;margin:0 0 6px;color:#314054}
+.fee-breakdown div{display:flex;justify-content:space-between;padding:4px 0;color:#5b6a7d;font-size:11px}
+.fee-breakdown strong{font-size:11px;color:#1a2940}
