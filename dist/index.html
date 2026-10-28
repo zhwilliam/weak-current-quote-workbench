@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="弱电工程报价录入、核算、复核与导出工作台">
+  <title>弱电报价工作台</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar no-print">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40"><path d="M8 11h10v7H8zM22 22h10v7H22zM14 18h12v4H14z"/><circle cx="9" cy="26" r="4"/><circle cx="31" cy="14" r="4"/></svg>
+        </div>
+        <div><strong>弱电报价台</strong><span>工程报价协作工具</span></div>
+      </div>
+
+      <nav class="side-nav" aria-label="主导航">
+        <button class="nav-item active" data-view="quote"><span>▦</span>报价工作台</button>
+        <button class="nav-item" data-view="library"><span>▤</span>产品资料库</button>
+        <button class="nav-item" data-view="archive"><span>◫</span>项目档案</button>
+      </nav>
+
+      <div class="side-section">
+        <div class="side-title"><span>最近项目</span><button id="newProjectSide" title="新建项目">＋</button></div>
+        <div id="recentProjects" class="recent-projects"></div>
+      </div>
+
+      <div class="side-tip">
+        <span class="status-dot"></span>
+        <div><strong>数据仅保存在本机</strong><small>自动保存，刷新不丢失</small></div>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar no-print">
+        <div>
+          <div class="eyebrow">工程报价 / <span id="breadcrumbName">幼儿园监控增加项目</span></div>
+          <h1>弱电报价工作台</h1>
+        </div>
+        <div class="top-actions">
+          <span class="save-state" id="saveState">● 已自动保存</span>
+          <button class="btn ghost" id="newProject">＋ 新建项目</button>
+          <button class="btn dark" id="printQuote">打印 / PDF</button>
+          <button class="btn primary" id="exportExcel">导出 Excel</button>
+        </div>
+      </header>
+
+      <div class="quote-view view-panel" id="quoteView">
+        <section class="hero-panel no-print">
+          <div class="hero-copy">
+            <span class="hero-kicker">智能需求拆项</span>
+            <h2>从需求描述到可复核报价</h2>
+            <p>输入项目需求，自动匹配常用弱电系统与设备建议；所有数量、单价和税务口径都可人工调整。</p>
+          </div>
+          <div class="requirement-box">
+            <textarea id="requirementInput" placeholder="例如：幼儿园新增2个400万摄像头，安装1根立杆，含布线和施工调试……"></textarea>
+            <div class="requirement-footer">
+              <span id="requirementCount">0 / 500</span>
+              <button class="btn light" id="smartSplit">✦ 智能拆项</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="metrics no-print">
+          <article><span>报价总额</span><strong id="metricTotal">¥0.00</strong><small id="metricTax">含税价 · 普票</small></article>
+          <article><span>明细项目</span><strong id="metricItems">0 项</strong><small id="metricSystems">0 个系统</small></article>
+          <article><span>预计毛利</span><strong id="metricProfit">¥0.00</strong><small id="metricMargin">毛利率 0%</small></article>
+          <article><span>报价状态</span><strong class="status-working">编制中</strong><small>最后保存 <span id="savedTime">刚刚</span></small></article>
+        </section>
+
+        <section class="content-grid no-print">
+          <div class="main-column">
+            <div class="card project-card">
+              <div class="card-heading">
+                <div><span class="step-badge">01</span><div><h3>项目基本信息</h3><p>用于报价抬头与文件归档</p></div></div>
+                <button class="collapse-btn" aria-label="收起项目基本信息">⌃</button>
+              </div>
+              <div class="project-form collapsible">
+                <label>客户名称<input id="customerName" type="text"></label>
+                <label>项目名称<input id="projectName" type="text"></label>
+                <label>报价单位<input id="companyName" type="text"></label>
+                <label>联系人 / 电话<input id="contact" type="text"></label>
+                <label>报价日期<input id="quoteDate" type="date"></label>
+                <label>报价有效期<div class="input-suffix"><input id="validDays" type="number" min="1"><span>天</span></div></label>
+              </div>
+            </div>
+
+            <div class="card quote-card">
+              <div class="card-heading table-heading">
+                <div><span class="step-badge">02</span><div><h3>报价清单</h3><p>设备、材料、施工费用分项核算</p></div></div>
+                <div class="table-actions">
+                  <button class="btn mini ghost" id="addBlankRow">＋ 空白行</button>
+                  <button class="btn mini dark" id="openLibrary">从资料库添加</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="quote-table">
+                  <thead><tr><th>#</th><th>系统 / 名称</th><th>规格型号</th><th>单位</th><th>数量</th><th>成本单价</th><th>报价单价</th><th>合价</th><th></th></tr></thead>
+                  <tbody id="quoteRows"></tbody>
+                </table>
+              </div>
+              <div class="table-foot"><span>提示：点击任意单元格即可直接修改，系统会自动重算。</span><button id="clearItems" class="text-button danger">清空明细</button></div>
+            </div>
+
+            <div class="card terms-card">
+              <div class="card-heading">
+                <div><span class="step-badge">03</span><div><h3>商务条款</h3><p>随报价文件一并输出</p></div></div>
+              </div>
+              <div class="terms-grid">
+                <label>报价口径<select id="taxMode"><option value="inclusive">含税价（税额已含）</option><option value="exclusive">未税价（另加税）</option></select></label>
+                <label>发票类型<select id="invoiceType"><option>增值税普通发票</option><option>增值税专用发票</option><option>不含发票</option></select></label>
+                <label>税率<div class="input-suffix"><input id="taxRate" type="number" min="0" max="30" step="0.1"><span>%</span></div></label>
+                <label>质保期<div class="input-suffix"><input id="warranty" type="number" min="0"><span>个月</span></div></label>
+              </div>
+              <label class="full-label">报价说明<textarea id="quoteNotes" rows="3"></textarea></label>
+            </div>
+          </div>
+
+          <aside class="summary-column">
+            <div class="card sticky-card">
+              <div class="summary-title"><div><h3>费用核算</h3><p>报价结果实时更新</p></div><span class="audit-pill">已复核 4 项</span></div>
+              <div class="summary-lines">
+                <div><span>设备费用</span><strong id="sumEquipment">¥0.00</strong></div>
+                <div><span>材料费用</span><strong id="sumMaterial">¥0.00</strong></div>
+                <div><span>施工及服务</span><strong id="sumLabor">¥0.00</strong></div>
+                <div class="tax-line"><span id="taxLabel">税额（已含）</span><strong id="sumTax">¥0.00</strong></div>
+              </div>
+              <div class="grand-total"><span>含税总报价</span><strong id="sumTotal">¥0.00</strong><small id="sumUppercase">人民币大写：零元整</small></div>
+              <div class="profit-box">
+                <div><span>内部成本</span><strong id="sumCost">¥0.00</strong></div>
+                <div><span>预计毛利</span><strong id="sumProfit">¥0.00</strong></div>
+                <div class="progress"><i id="marginBar"></i></div>
+                <small id="profitHint">毛利率 0%，请结合项目风险复核。</small>
+              </div>
+              <div class="risk-list" id="riskList"></div>
+              <button class="btn primary wide" id="previewQuote">预览正式报价单</button>
+            </div>
+          </aside>
+        </section>
+      </div>
+
+      <div class="view-panel hidden no-print" id="libraryView">
+        <section class="section-header"><div><span class="eyebrow">标准资料</span><h2>产品资料库</h2><p>维护常用设备、材料与施工服务，点击即可加入当前报价。</p></div><input id="librarySearchPage" class="search-input" placeholder="搜索名称、规格或系统"></section>
+        <div id="libraryPageGrid" class="library-page-grid"></div>
+      </div>
+
+      <div class="view-panel hidden no-print" id="archiveView">
+        <section class="section-header"><div><span class="eyebrow">本地归档</span><h2>项目档案</h2><p>项目数据仅保存在当前浏览器，可继续编辑或导出备份。</p></div><button class="btn primary" id="newProjectArchive">＋ 新建项目</button></section>
+        <div id="archiveGrid" class="archive-grid"></div>
+      </div>
+
+      <section id="printSheet" class="print-sheet"></section>
+    </main>
+  </div>
+
+  <div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
+  <aside class="library-drawer hidden" id="libraryDrawer" aria-label="产品资料库">
+    <div class="drawer-head"><div><span class="eyebrow">快速添加</span><h2>产品资料库</h2></div><button id="closeLibrary" aria-label="关闭">×</button></div>
+    <input id="librarySearch" class="search-input" placeholder="搜索设备、规格或系统">
+    <div class="category-tabs" id="categoryTabs"></div>
+    <div class="library-list" id="libraryList"></div>
+  </aside>
+
+  <dialog id="previewDialog" class="preview-dialog">
+    <div class="dialog-head"><div><span class="eyebrow">报价预览</span><h2>正式报价单</h2></div><button id="closePreview" aria-label="关闭">×</button></div>
+    <div id="dialogPreview" class="paper-preview"></div>
+    <div class="dialog-actions"><button class="btn ghost" id="dialogPrint">打印 / PDF</button><button class="btn primary" id="dialogExcel">导出 Excel</button></div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
