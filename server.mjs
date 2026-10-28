@@ -331,18 +331,21 @@ function parseCaseDocument(doc) {
 }
 
 function normalizedCaseText(value='') {return String(value).normalize('NFKC').toLowerCase().replace(/^\d+-/,'').replace(/-detail-\d{4}-\d{2}-\d{2}/,'').replace(/\.(xlsx?|csv|docx?|md|txt)$/,'').replace(/[\s，。、“”‘’（）()【】\[\]：:；;_-]/g,'')}
-function queryKeywords(value='') {return [...new Set(String(value).match(/[\u4e00-\u9fa5]{2,8}|[a-zA-Z0-9]{2,}/g)||[])].filter(x=>!/报价|清单|系统|项目|一份|帮我|需要/.test(x))}
+function queryKeywords(value='') {return [...new Set(String(value).match(/[\u4e00-\u9fa5]{2,8}|[a-zA-Z0-9]{2,}/g)||[])].filter(x=>!/报价|清单|系统|项目|一份|帮我|需要|弱电|工程|安装|施工|调试|设备|材料|费用|含税|点位|监控|摄像/.test(x))}
+function queryQuantities(value='') {return [...new Set([...String(value).matchAll(/(\d+)\s*(?:个|路|台|道|层|栋|米|U|W)/gi)].map(m=>m[1]))]}
 function findBestCase(query) {
-  const q=normalizedCaseText(query);const keywords=queryKeywords(query);let best=null;
+  const q=normalizedCaseText(query);const keywords=queryKeywords(query);const quantities=queryQuantities(query);let best=null;
   for(const doc of knowledge.documents.filter(d=>d.kind==='case'&&d.text&&!d.error)){
     const items=parseCaseDocument(doc);if(items.length<3)continue;
-    const hay=normalizedCaseText(`${doc.name} ${String(doc.text).slice(0,1000)}`);let score=0;
-    if(q.length>=8&&(hay.includes(q)||q.includes(normalizedCaseText(doc.name))))score+=120;
-    for(const word of keywords)if(hay.includes(normalizedCaseText(word)))score+=10;
-    for(const number of (String(query).match(/\d+/g)||[]))if(new RegExp(`(?:^|\\D)${number}(?:\\D|$)`).test(`${doc.name} ${String(doc.text).slice(0,1000)}`))score+=15;
-    if(/监控|摄像/.test(query)&&/监控|摄像/.test(hay))score+=25;
-    if(/高空/.test(query)&&/高空/.test(hay))score+=20;
-    if(!best||score>best.score)best={doc,items,score};
+    const nameHay=normalizedCaseText(doc.name);
+    const headHay=normalizedCaseText(`${doc.name} ${String(doc.text).slice(0,300)}`);let score=0;
+    if(q.length>=8&&(headHay.includes(q)||q.includes(nameHay)))score+=120;
+    for(const word of keywords)if(headHay.includes(normalizedCaseText(word)))score+=10;
+    // 数字只认"带单位的工程量"，且只与案例文件名对齐（文件名是短文本，命中才是真信号）
+    for(const number of quantities)if(new RegExp(`(?:^|\\D)${number}(?:\\D|$)`).test(nameHay))score+=15;
+    if(/监控|摄像/.test(query)&&/监控|摄像/.test(nameHay))score+=25;
+    if(/高空/.test(query)&&/高空/.test(nameHay))score+=20;
+    if(score>=80&&(!best||score>best.score))best={doc,items,score};
   }
   return best;
 }
