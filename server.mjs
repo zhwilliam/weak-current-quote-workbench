@@ -203,7 +203,7 @@ function parsePriceDocument(doc) {
     const category1Col=findCol([/一级大类/,/^大类$/,/产品大类/]);
     const category2Col=findCol([/二级大类/,/^小类$/,/产品小类/,/产品分类/]);
     const costCol=findCol([/^地核价$/,/普通渠道价格/,/采购价/,/供货价/,/成本价/,/^成本$/,/一般渠道价/,/渠道价/]);
-    const priceCol=findCol([/安装商指导价/,/^指导价/,/^一般渠道价$/,/用户最低限价/,/最低限价/,/建议零售价/,/销售价/,/市场价/,/含税价/,/^京东价$/,/售价/,/结算价/,/代理价/]);
+    const priceCol=findCol([/安装商指导价/,/^指导价/,/^一般渠道价$/,/用户最低限价/,/最低限价/,/建议零售价/,/销售价/,/市场价/,/含税价/,/^京东价$/,/售价/,/结算价/,/代理价/,/^价格$/,/^单价$/,/价格$/]);
     const unitCol=findCol([/^单位$/,/计量单位/]);
     const model=(cells[modelCol]||'').replace(/\u00a0/g,' ').trim(),description=(cells[descCol]||'').trim();
     const sku=(cells[skuCol]||'').trim(),category1=(cells[category1Col]||'').trim(),category2=(cells[category2Col]||'').trim();
@@ -482,14 +482,32 @@ function extractModelCodes(text=''){
 function matchCatalogProduct(item){
   // 产品目录以型号命名（海康清单无价格、锐捷为型号价），可靠信号是型号代码
   const codes=extractModelCodes(`${item?.name||''} ${item?.spec||''}`);
-  if(!codes.length)return null;
   const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\s,;，；]/g,'');
-  for(const code of codes){
-    const hits=(catalog.products||[]).filter(p=>{
-      if(!(Number(p.price)>0||Number(p.cost)>0))return false;
-      return norm(p.name).includes(code)||(p.sku&&norm(p.sku)===code);
-    });
-    if(hits.length){hits.sort((a,b)=>(Number(b.price)||0)-(Number(a.price)||0));return hits[0]}
+  if(codes.length){
+    for(const code of codes){
+      const hits=(catalog.products||[]).filter(p=>{
+        if(!(Number(p.price)>0||Number(p.cost)>0))return false;
+        return norm(p.name).includes(code)||(p.sku&&norm(p.sku)===code);
+      });
+      if(hits.length){hits.sort((a,b)=>(Number(b.price)||0)-(Number(a.price)||0));return hits[0]}
+    }
+  }
+  // 兜底：中文通用名与有价产品做二元组重合匹配（海康名称含“适配器/支架”等通用词）
+  const itemName=norm(item?.name||'');
+  const grams=t=>new Set([...t].slice(0,-1).map((_,i)=>t.slice(i,i+2)).filter(g=>/[\u4e00-\u9fa5]/.test(g)));
+  const gi=grams(itemName);
+  if(gi.size>=2&&itemName.length>=4){
+    let best=null;
+    for(const p of catalog.products||[]){
+      if(!(Number(p.price)>0||Number(p.cost)>0))continue;
+      const pn=norm(p.name);if(pn.length<4)continue;
+      const gp=grams(pn);if(!gp.size)continue;
+      let common=0;for(const g of gi)if(gp.has(g))common++;
+      if(!common)continue;
+      const score=common/Math.min(gi.size,gp.size);
+      if(!best||score>best.score)best={p,score};
+    }
+    if(best&&best.score>=0.6)return best.p;
   }
   return null;
 }
