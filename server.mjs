@@ -456,6 +456,66 @@ async function callDeepSeek(messages, { json = false, maxTokens = 4000, reasonin
   return { content:data.choices?.[0]?.message?.content || '', usage:data.usage || null, model:data.model || payload.model };
 }
 
+function stripTags(value=''){return String(value).replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&nbsp;/g,' ').replace(/&#(\d+);/g,(_,c)=>String.fromCharCode(Number(c))).trim()}
+function extractReferencePrices(text='') {
+  const t=String(text||'').normalize('NFKC');
+  const prices=[...t.matchAll(/[¥￥]\s*([\d,]{2,}(?:\.\d+)?)|([\d,]{3,}(?:\.\d+)?)\s*元/g)].map(m=>Number((m[1]||m[2]).replace(/,/g,''))).filter(n=>n>=20&&n<=500000);
+  if(!prices.length)return null;
+  prices.sort((a,b)=>a-b);
+  return prices[Math.floor(prices.length/2)];
+}
+async function webSearch(query,limit=6){
+  try{
+    const response=await fetch(`https://www.so.com/s?q=${encodeURIComponent(query)}`,{headers:{'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36','Accept-Language':'zh-CN,zh;q=0.9'},signal:AbortSignal.timeout(12000)});
+    if(!response.ok)return [];
+    const html=await response.text();
+    const blocks=[...html.matchAll(/<li[^>]*class="[^"]*res-list[^"]*"[\s\S]*?<\/li>/g)].map(m=>stripTags(m[0]));
+    const results=[];
+    for(const b of blocks){if(b.length<10)continue;results.push({title:b.slice(0,60),price:extractReferencePrices(b)});if(results.length>=limit)break}
+    return results;
+  }catch{return []}
+}
+function extractModelCodes(text=''){
+  const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+  return [...new Set([...String(text||'').matchAll(/[A-Za-z]{1,5}-[A-Za-z0-9][A-Za-z0-9\-]{3,}/g)].map(m=>norm(m[1])))].filter(c=>c.length>=5).sort((a,b)=>b.length-a.length);
+}
+function matchCatalogProduct(item){
+  // 产品目录以型号命名（海康清单无价格、锐捷为型号价），可靠信号是型号代码
+  const codes=extractModelCodes(`${item?.name||''} ${item?.spec||''}`);
+  if(!codes.length)return null;
+  const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/[\s,;，；]/g,'');
+  for(const code of codes){
+    const hits=(catalog.products||[]).filter(p=>{
+      if(!(Number(p.price)>0||Number(p.cost)>0))return false;
+      return norm(p.name).includes(code)||(p.sku&&norm(p.sku)===code);
+    });
+    if(hits.length){hits.sort((a,b)=>(Number(b.price)||0)-(Number(a.price)||0));return hits[0]}
+  }
+  return null;
+}
+async function enrichItems(items){
+  let catalogHits=0,webHits=0,costPriced=0;
+  await Promise.all(items.map(async it=>{
+    if(Number(it.price)>0)return;
+    const p=matchCatalogProduct(it);
+    if(p&&(Number(p.price)>0||Number(p.cost)>0)){
+      it.cost=Number(p.cost)||0;it.price=Number(p.price)||Number(p.cost)||0;
+      it.source=`厂家产品库：${p.name}`.slice(0,80);catalogHits++;
+    }
+  }));
+  // 有成本无报价的：按平价补上并标注需核（避免价格列空着没法汇总）
+  items.forEach(it=>{
+    if(!(Number(it.price)>0)&&Number(it.cost)>0){it.price=Number(it.cost);it.source=`${it.source||''}（厂家成本价，报价需加毛利）`.replace(/^（/,'（');costPriced++}
+  });
+  const pending=items.filter(it=>!(Number(it.price)>0)&&String(it.name||'').replace(/\s/g,'').length>=4);
+  await Promise.all(pending.slice(0,10).map(async it=>{
+    const results=await webSearch(`${it.name} ${it.spec||''} 京东 价格`.trim());
+    const hit=results.find(r=>r.price);
+    if(hit){it.price=hit.price;it.cost=Number(it.cost)||0;it.source=`联网参考价（待核）：${hit.title.slice(0,30)}`;webHits++}
+  }));
+  return {catalogHits,webHits,costPriced};
+}
+
 async function api(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/health') {
     return send(res,200,{ok:true,local:true,keyConfigured:existsSync(keyFile),model:config.model,knowledgePath:config.knowledgePath,documents:knowledge.documents.length,cases:knowledge.documents.filter(d=>d.kind==='case').length,prices:knowledge.documents.filter(d=>d.kind==='price').length,products:catalog.products.length,formatProfile:config.formatProfile||''});
@@ -513,10 +573,25 @@ async function api(req, res, url) {
     const docs=relevantDocuments(query);
     const context=docs.map(d=>`【${d.kind==='price'?'设备价格资料':d.kind==='case'?'历史报价案例':'参考资料'}：${d.name}】\n${relevantSnippet(d,query)}`).join('\n\n');
     const system=`你是弱电工程报价助手。先按前端设备、传输网络、存储管理、线缆辅材、施工服务五层拆解需求，再生成可人工复核的报价建议。大型项目按设备/材料类型汇总数量，不要逐点重复，明细最多30项。严禁编造资料中不存在的明确品牌价格；没有价格时填0并说明。输出严格JSON对象：{"summary":"","items":[{"category":"","name":"","spec":"","unit":"","qty":1,"cost":0,"price":0,"source":""}],"risks":[""],"questions":[""]}。成本价来自厂家资料，报价单价可参考历史案例；数量、规格和现场条件不明确时写入questions。${config.formatProfile?`\n历史报价格式规则：${config.formatProfile}`:''}`;
-    const result=await callDeepSeek([{role:'system',content:system},{role:'user',content:`项目：${body.projectName||'未命名'}\n需求：${body.requirement||''}\n\n可用知识资料：\n${context||'暂无已索引资料'}`}],{json:true,maxTokens:8000,reasoningEffort:'low'});
+    let result=null,aiError=null;
+    try{result=await callDeepSeek([{role:'system',content:system},{role:'user',content:`项目：${body.projectName||'未命名'}\n需求：${body.requirement||''}\n\n可用知识资料：\n${context||'暂无已索引资料'}`}],{json:true,maxTokens:8000,reasoningEffort:'low'});}
+    catch(error){aiError=error.message;console.warn('DeepSeek调用失败，启用规则兜底：',aiError)}
     let normalized,usedFallback=false;
-    try{normalized=normalizeAiQuote(parseAiObject(result.content));if(!normalized.items.length)throw new Error('AI未返回明细')}catch(error){console.warn('AI结构化结果异常，启用规则兜底：',error.message);normalized=fallbackQuote(body.requirement||'');usedFallback=true}
-    return send(res,200,{ok:true,...normalized,strategy:usedFallback?'rule-fallback':'ai-structured',model:result.model,usage:result.usage,sources:docs.map(d=>d.name),usedFallback,elapsedMs:Date.now()-started});
+    if(result){
+      try{normalized=normalizeAiQuote(parseAiObject(result.content));if(!normalized.items.length)throw new Error('AI未返回明细')}catch(error){aiError=aiError||error.message;console.warn('AI结构化结果异常，启用规则兜底：',error.message);normalized=fallbackQuote(body.requirement||'');usedFallback=true}
+    }else{normalized=fallbackQuote(body.requirement||'');usedFallback=true}
+    // 价格增强：先对齐本地厂家产品库，仍未定价的走联网参考价；都查不到的留0并标记待核
+    const enrichment=await enrichItems(normalized.items);
+    const enrichNotes=[];
+    if(enrichment.catalogHits)enrichNotes.push(`${enrichment.catalogHits} 项价格已按厂家产品库（海康/锐捷）对齐`);
+    if(enrichment.costPriced)enrichNotes.push(`${enrichment.costPriced} 项仅有成本价，已按平价暂填、报价需加毛利`);
+    if(enrichment.webHits)enrichNotes.push(`${enrichment.webHits} 项已填联网参考价（需人工核实）`);
+    if(aiError)enrichNotes.push('AI暂不可用，已按弱电工程规则生成基础清单，可重新点“AI辅助拆项”重试');
+    if(enrichNotes.length){
+      normalized.summary=`${normalized.summary||''}　【${enrichNotes.join('；')}】`.trim();
+      normalized.risks=[...new Set([...(normalized.risks||[]),...enrichNotes.map(n=>n.replace('已填','已填'))])];
+    }
+    return send(res,200,{ok:true,...normalized,strategy:usedFallback?'rule-fallback':'ai-structured',model:result?.model||'工程规则引擎',usage:result?.usage||null,sources:docs.map(d=>d.name),usedFallback,aiError,enrichment,elapsedMs:Date.now()-started});
   }
   return send(res,404,{error:'接口不存在'});
 }
