@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>弱电报价工作台 · 新版 UI Demo</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/demo.css">
+</head>
+<body>
+  <div class="demo-shell">
+    <aside class="rail">
+      <div class="brand">
+        <div class="brand-stamp">RQ</div>
+        <div><strong>弱电报价台</strong><span>ENGINEERING DESK</span></div>
+      </div>
+
+      <nav class="rail-nav" aria-label="主导航">
+        <button class="active"><span>01</span><b>报价编制</b><i>QUOTE</i></button>
+        <button><span>02</span><b>产品目录</b><i>CATALOG</i></button>
+        <button><span>03</span><b>知识资料</b><i>KNOWLEDGE</i></button>
+        <button><span>04</span><b>项目档案</b><i>ARCHIVE</i></button>
+        <button><span>05</span><b>系统设置</b><i>SETTING</i></button>
+      </nav>
+
+      <div class="rail-projects">
+        <div class="rail-label">RECENT / 最近项目</div>
+        <button class="project-active"><strong>办公室弱电改造</strong><small>监控 · 无线网络</small></button>
+        <button><strong>幼儿园监控增加</strong><small>视频监控</small></button>
+      </div>
+
+      <div class="local-state"><span></span><div><strong>本地数据正常</strong><small>3,282 个厂家产品</small></div></div>
+    </aside>
+
+    <section class="stage">
+      <header class="topline">
+        <div class="project-heading">
+          <span class="micro-label">Q-20261028-006</span>
+          <h1>办公室弱电改造报价</h1>
+          <p>珠海某科技公司 · 最后保存 10:42</p>
+        </div>
+        <div class="top-actions">
+          <span class="saved">● 已保存到本机</span>
+          <button class="button secondary">预览报价</button>
+          <button class="button ink">打印 / PDF</button>
+          <button class="button primary">导出 Excel</button>
+        </div>
+      </header>
+
+      <div class="workflow" aria-label="报价流程">
+        <div class="done"><span>1</span><b>需求确认</b><small>已完成</small></div>
+        <div class="active"><span>2</span><b>设备选型</b><small>编制中</small></div>
+        <div><span>3</span><b>成本核价</b><small>待复核</small></div>
+        <div><span>4</span><b>报价输出</b><small>待完成</small></div>
+      </div>
+
+      <main class="board">
+        <div class="work-area">
+          <section class="project-strip panel">
+            <div class="panel-title"><div><span class="index">01</span><div><h2>项目基础信息</h2><p>PROJECT INFORMATION</p></div></div><button class="text-action">编辑信息</button></div>
+            <div class="project-fields">
+              <dl><dt>客户名称</dt><dd>珠海某科技公司</dd></dl>
+              <dl><dt>项目类型</dt><dd>办公室弱电改造</dd></dl>
+              <dl><dt>报价单位</dt><dd>思达讯科技</dd></dl>
+              <dl><dt>有效期 / 税务</dt><dd>30天 · 含税普票</dd></dl>
+            </div>
+          </section>
+
+          <section class="ai-command">
+            <div class="ai-mark">AI</div>
+            <div class="ai-copy"><span>需求快速拆项</span><input id="aiRequirement" value="办公室安装8个监控，11个AP，含设备、施工和系统调试，全包"></div>
+            <button id="aiDemoButton">运行拆项</button>
+            <div class="ai-result" id="aiResult">已识别：8个监控 · 11个AP · PoE交换机 · 布线辅材 · 安装调试</div>
+          </section>
+
+          <section class="quote-panel panel">
+            <div class="panel-title quote-title">
+              <div><span class="index">02</span><div><h2>设备与施工报价清单</h2><p>EQUIPMENT &amp; SERVICE SCHEDULE</p></div></div>
+              <div class="quote-tools"><button id="densityToggle" class="text-action">紧凑模式</button><button class="button secondary small">＋ 空白行</button><button class="button ink small" id="openProductDrawer">＋ 添加产品</button></div>
+            </div>
+            <div class="table-frame">
+              <table class="quote-ledger">
+                <thead><tr><th>#</th><th>系统 / 设备名称</th><th>规格型号</th><th>数量</th><th>成本单价</th><th>报价单价</th><th>合价</th><th>价格依据</th></tr></thead>
+                <tbody>
+                  <tr class="group-row"><td colspan="8"><span class="system-dot monitor"></span>视频监控系统 <b>小计 ¥2,160.00</b></td></tr>
+                  <tr><td>01</td><td><strong>400万网络摄像机</strong><small>室内半球型</small></td><td>DS-2CD1345V2-LA</td><td><span class="qty">8 台</span></td><td class="num">¥220.00</td><td class="num price">¥270.00</td><td class="num total">¥2,160.00</td><td><span class="source-tag history">历史案例</span></td></tr>
+                  <tr><td>02</td><td><strong>网络硬盘录像机</strong><small>录像存储设备</small></td><td>路数与硬盘待确认</td><td><span class="qty">1 台</span></td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td><span class="source-tag pending">待询价</span></td></tr>
+
+                  <tr class="group-row"><td colspan="8"><span class="system-dot wireless"></span>无线网络系统 <b>小计 ¥4,307.00</b></td></tr>
+                  <tr><td>03</td><td><strong>双频吸顶无线 AP</strong><small>Wi-Fi 6 · PoE供电</small></td><td>RG-EAP262(G) V2</td><td><span class="qty">11 台</span></td><td class="num">¥292.00</td><td class="num price">¥317.00</td><td class="num total">¥3,487.00</td><td><span class="source-tag vendor">厂家最新价</span></td></tr>
+                  <tr><td>04</td><td><strong>千兆 PoE 交换机</strong><small>16口 · 130W</small></td><td>DS-3E1518SP-130W-E</td><td><span class="qty">1 台</span></td><td class="num">¥663.00</td><td class="num price">¥820.00</td><td class="num total">¥820.00</td><td><span class="source-tag vendor">厂家最新价</span></td></tr>
+
+                  <tr class="group-row"><td colspan="8"><span class="system-dot cabling"></span>综合布线与施工 <b>小计 ¥4,600.00</b></td></tr>
+                  <tr><td>05</td><td><strong>线缆、管材及辅材</strong><small>含网线、管槽、水晶头</small></td><td>按现场工程量核算</td><td><span class="qty">1 批</span></td><td class="num">¥1,200.00</td><td class="num price">¥1,800.00</td><td class="num total">¥1,800.00</td><td><span class="source-tag estimate">工程估算</span></td></tr>
+                  <tr><td>06</td><td><strong>安装、布线及调试</strong><small>含测试、标识及交付</small></td><td>全包施工服务</td><td><span class="qty">1 项</span></td><td class="num">¥1,800.00</td><td class="num price">¥2,800.00</td><td class="num total">¥2,800.00</td><td><span class="source-tag history">历史案例</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="ledger-foot"><span>共 6 项 · 4 个系统分类</span><span>成本和报价均可直接编辑，修改后自动重算</span></div>
+          </section>
+
+          <section class="terms-bar panel">
+            <div><span class="index">03</span><div><h2>商务条款</h2><p>含税价 · 增值税普通发票 · 质保12个月 · 报价有效期30天</p></div></div>
+            <button class="text-action">展开编辑⌄</button>
+          </section>
+        </div>
+
+        <aside class="summary-panel">
+          <div class="summary-head"><span>报价核算</span><b>QUOTE SUMMARY</b></div>
+          <div class="review-state"><span></span><div><strong>待人工复核</strong><small>2 项需要确认</small></div></div>
+          <div class="amount-label">含税总报价</div>
+          <div class="grand-amount"><small>¥</small>11,067<sup>.00</sup></div>
+          <div class="upper-money">人民币大写：壹万壹仟零陆拾柒元整</div>
+          <div class="summary-lines">
+            <div><span>设备费用</span><strong>¥6,467.00</strong></div>
+            <div><span>材料费用</span><strong>¥1,800.00</strong></div>
+            <div><span>施工及服务</span><strong>¥2,800.00</strong></div>
+            <div><span>税额（已含3%）</span><strong>¥322.34</strong></div>
+          </div>
+          <div class="profit-card">
+            <div><span>内部成本</span><strong>¥8,635.00</strong></div>
+            <div><span>预计毛利</span><strong>¥2,432.00</strong></div>
+            <div class="margin-row"><span>毛利率</span><b>22.0%</b></div>
+            <div class="margin-track"><i></i></div>
+          </div>
+          <div class="alerts">
+            <div class="alert warning"><b>!</b><span>NVR及硬盘型号、存储天数待确认</span></div>
+            <div class="alert info"><b>i</b><span>11个AP已匹配最新厂家价格</span></div>
+          </div>
+          <button class="summary-action">预览正式报价单 <span>→</span></button>
+          <button class="summary-secondary">保存为报价草稿</button>
+        </aside>
+      </main>
+    </section>
+  </div>
+
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="product-drawer" id="productDrawer" aria-label="产品资料库">
+    <div class="drawer-top"><div><span class="micro-label">PRODUCT CATALOG</span><h2>选择厂家产品</h2><p>3,282 个产品 · 后上传价格优先</p></div><button id="closeProductDrawer">×</button></div>
+    <label class="catalog-search"><span>⌕</span><input value="摄像机" aria-label="搜索产品"><kbd>⌘ K</kbd></label>
+    <div class="filter-row"><button class="active">全部品牌</button><button>海康威视</button><button>锐捷</button><button>有价格</button><button>待询价</button></div>
+    <div class="catalog-note"><span>SYNC</span>价格已按型号去重，452 条旧记录被后上传版本覆盖</div>
+    <div class="product-results">
+      <article><div class="result-index">01</div><div class="result-main"><span class="brand-chip">海康威视</span><h3>DS-2CD1345V2-LA</h3><p>400万网络半球摄像机 · 2.8mm</p><small>来源：海康威视产品列表2130.xlsx</small></div><div class="result-price"><small>指导价</small><strong>¥270.00</strong><button data-demo-add>加入报价</button></div></article>
+      <article><div class="result-index">02</div><div class="result-main"><span class="brand-chip">海康威视</span><h3>DS-3E1518SP-130W-E</h3><p>16口千兆 PoE 交换机 · 130W</p><small>来源：海康威视产品列表2130.xlsx</small></div><div class="result-price"><small>指导价</small><strong>¥663.00</strong><button data-demo-add>加入报价</button></div></article>
+      <article><div class="result-index">03</div><div class="result-main"><span class="brand-chip ruijie">锐捷睿易</span><h3>RG-EAP262(G) V2</h3><p>Wi-Fi 6 双频吸顶无线 AP</p><small>来源：2026年8月锐捷价格体系.xlsx</small></div><div class="result-price"><small>渠道价</small><strong>¥317.00</strong><button data-demo-add>加入报价</button></div></article>
+      <article><div class="result-index">04</div><div class="result-main"><span class="brand-chip">海康威视</span><h3>HST-SW-108</h3><p>HST 系列交换机</p><small>来源：海康威视产品列表2130.xlsx</small></div><div class="result-price"><small>价格状态</small><strong class="pending-text">待询价</strong><button data-demo-add>加入报价</button></div></article>
+    </div>
+  </aside>
+
+  <div class="demo-badge">新版界面 DEMO · 不影响正式数据</div>
+  <div class="toast" id="demoToast"></div>
+  <script src="/demo.js"></script>
+</body>
+</html>

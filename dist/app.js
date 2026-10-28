@@ -41,6 +41,19 @@ function item(category,name,spec,unit,qty,cost,price){return {id:crypto.randomUU
 let store = loadStore();
 let project = store.projects.find(p=>p.id===store.activeId) || store.projects[0];
 let activeCategory = '全部';
+let serviceState = { local:false, keyConfigured:false, model:'deepseek-flash' };
+let knowledgeState = { documents:[], formatProfile:'' };
+let aiSuggestion = null;
+let importedProducts = [];
+let catalogMeta = { count:0, sources:[], duplicateCount:0 };
+const allProducts = () => [...library, ...importedProducts];
+
+async function apiFetch(url, options={}){
+  const response=await fetch(url,{headers:{'Content-Type':'application/json',...(options.headers||{})},...options});
+  const data=await response.json().catch(()=>({error:'本地服务返回内容无法解析'}));
+  if(!response.ok)throw new Error(data.error||`请求失败（${response.status}）`);
+  return data;
+}
 
 function loadStore(){
   try { const value=JSON.parse(localStorage.getItem(storageKey)); if(value?.projects?.length) return value; } catch(e){}
@@ -124,28 +137,41 @@ function renderRecent(){
 }
 function renderArchive(){
   const root=$('#archiveGrid'); if(!root)return;
-  root.innerHTML=store.projects.slice().sort((a,b)=>b.updatedAt-a.updatedAt).map(p=>{const total=p.items.reduce((s,x)=>s+x.qty*x.price,0);return `<article class="archive-card" data-id="${p.id}"><span class="eyebrow">${new Date(p.updatedAt).toLocaleString('zh-CN')}</span><h3>${escapeHtml(p.projectName||'未命名项目')}</h3><p>${escapeHtml(p.customerName||'未填写客户')} · ${p.items.length} 项明细</p><div class="archive-total">${money(total)}</div><small>点击继续编辑 →</small></article>`}).join('');
-  $$('.archive-card',root).forEach(x=>x.onclick=()=>{switchProject(x.dataset.id);showView('quote')});
+  root.innerHTML=store.projects.slice().sort((a,b)=>b.updatedAt-a.updatedAt).map(p=>{const total=p.items.reduce((s,x)=>s+x.qty*x.price,0);return `<article class="archive-card ${p.id===project.id?'current':''}" data-id="${p.id}"><div class="archive-meta"><span class="eyebrow">${new Date(p.updatedAt).toLocaleString('zh-CN')}</span>${p.id===project.id?'<span class="archive-current">当前项目</span>':''}</div><h3>${escapeHtml(p.projectName||'未命名项目')}</h3><p>${escapeHtml(p.customerName||'未填写客户')} · ${p.items.length} 项明细</p><div class="archive-total">${money(total)}</div><div class="archive-actions"><button class="archive-edit" data-edit-project="${p.id}" aria-label="修改${escapeHtml(p.projectName||'未命名项目')}">修改项目</button><button class="archive-delete" data-delete-project="${p.id}" aria-label="删除${escapeHtml(p.projectName||'未命名项目')}">删除</button></div></article>`}).join('');
+  $$('.archive-card',root).forEach(x=>x.onclick=e=>{if(e.target.closest('button'))return;switchProject(x.dataset.id);showView('quote')});
+  $$('[data-edit-project]',root).forEach(button=>button.onclick=e=>{e.stopPropagation();switchProject(button.dataset.editProject);showView('quote');toast('已打开项目，可直接修改')});
+  $$('[data-delete-project]',root).forEach(button=>button.onclick=e=>{e.stopPropagation();deleteProject(button.dataset.deleteProject)});
 }
 function switchProject(id){const p=store.projects.find(x=>x.id===id);if(!p)return;project=p;store.activeId=id;bindProject();renderRecent();persist('已切换项目');}
+function createEmptyProject(){return {...sampleProject(),id:crypto.randomUUID(),customerName:'',projectName:'新建弱电项目',quoteDate:new Date().toISOString().slice(0,10),requirement:'',items:[],updatedAt:Date.now()}}
+function deleteProject(id){
+  const target=store.projects.find(x=>x.id===id);if(!target)return;
+  if(!confirm(`确认删除项目“${target.projectName||'未命名项目'}”？\n删除后无法恢复。`))return;
+  store.projects=store.projects.filter(x=>x.id!==id);
+  if(!store.projects.length)store.projects.push(createEmptyProject());
+  if(project.id===id||!store.projects.some(x=>x.id===project.id)){project=store.projects.slice().sort((a,b)=>b.updatedAt-a.updatedAt)[0];store.activeId=project.id;bindProject()}
+  localStorage.setItem(storageKey,JSON.stringify(store));$('#saveState').textContent='● 已自动保存';$('#savedTime').textContent='刚刚';renderRecent();renderArchive();toast('项目已删除');
+}
 function newProject(){
-  const p={...sampleProject(),id:crypto.randomUUID(),customerName:'',projectName:'新建弱电项目',quoteDate:new Date().toISOString().slice(0,10),requirement:'',items:[],updatedAt:Date.now()};
+  const p=createEmptyProject();
   store.projects.push(p);project=p;store.activeId=p.id;bindProject();renderRecent();renderArchive();persist('新项目已创建');showView('quote');toast('已新建空白报价项目');
 }
 
 function renderLibrary(target='#libraryList',query=''){
   const q=query.trim().toLowerCase();
-  const data=library.filter(x=>(activeCategory==='全部'||x.category===activeCategory)&&(!q||`${x.name}${x.spec}${x.category}`.toLowerCase().includes(q)));
-  const root=$(target); if(target==='#libraryPageGrid')root.innerHTML=data.map(x=>`<article class="product-card"><div class="product-top"><div class="product-icon">${x.category.slice(0,1)}</div><span class="category-mini">${x.category}</span></div><div><h3>${x.name}</h3><p>${x.spec} · ${x.unit}</p></div><div class="product-price">${money(x.price)}</div><button class="btn mini primary" data-add="${x.id}">加入报价</button></article>`).join('');
-  else root.innerHTML=data.map(x=>`<article class="library-item"><div><h4>${x.name}</h4><p>${x.category} · ${x.spec} · ${x.unit}</p></div><div><strong>${money(x.price)}</strong><button data-add="${x.id}">＋ 添加</button></div></article>`).join('');
+  const data=allProducts().filter(x=>(activeCategory==='全部'||x.category===activeCategory)&&(!q||`${x.name}${x.spec}${x.category}${x.source||''}`.toLowerCase().includes(q)));
+  const shown=data.slice(0,target==='#libraryPageGrid'?120:160),hint=data.length>shown.length?`<div class="catalog-hint">共找到 ${data.length} 项，当前显示前 ${shown.length} 项，请输入型号或关键词缩小范围。</div>`:'';
+  if(!data.length){$(target).innerHTML=`<div class="empty-state">${q?`没有找到“${escapeHtml(query.trim())}”。当前已加载 ${catalogMeta.count} 个厂家产品，请尝试输入完整或部分型号（如 EAP、RG-ES）。`:'当前分类没有产品。'}</div>`;return;}
+  const root=$(target); if(target==='#libraryPageGrid')root.innerHTML=hint+shown.map(x=>`<article class="product-card"><div class="product-top"><div class="product-icon">${x.category.slice(0,1)}</div><span class="category-mini">${escapeHtml(x.category)}</span></div><div><h3>${escapeHtml(x.name)}</h3><p>${escapeHtml(x.spec)} · ${escapeHtml(x.unit)}${x.source?`<br><span class="vendor-source">厂家表：${escapeHtml(x.source)}</span>`:''}</p></div><div class="product-price">${x.priceMissing?'待询价':money(x.price)}</div><button class="btn mini primary" data-add="${x.id}">加入报价</button></article>`).join('');
+  else root.innerHTML=hint+shown.map(x=>`<article class="library-item"><div><h4>${escapeHtml(x.name)}</h4><p>${escapeHtml(x.category)} · ${escapeHtml(x.spec)} · ${escapeHtml(x.unit)}${x.source?`<br>厂家表：${escapeHtml(x.source)}`:''}</p></div><div><strong>${x.priceMissing?'待询价':money(x.price)}</strong><button data-add="${x.id}">＋ 添加</button></div></article>`).join('');
   $$('[data-add]',root).forEach(b=>b.onclick=()=>addFromLibrary(b.dataset.add));
 }
-function renderCategories(){const cats=['全部',...new Set(library.map(x=>x.category))];$('#categoryTabs').innerHTML=cats.map(x=>`<button class="${x===activeCategory?'active':''}" data-cat="${x}">${x}</button>`).join('');$$('[data-cat]').forEach(b=>b.onclick=()=>{activeCategory=b.dataset.cat;renderCategories();renderLibrary('#libraryList',$('#librarySearch').value)});}
-function addFromLibrary(id){const x=library.find(p=>p.id===id);project.items.push(item(x.category,x.name,x.spec,x.unit,1,x.cost,x.price));renderRows();renderSummary();persist();toast(`已添加：${x.name}`);}
-function openDrawer(){renderCategories();renderLibrary('#libraryList',$('#librarySearch').value);$('#libraryDrawer').classList.remove('hidden');$('#drawerBackdrop').classList.remove('hidden');}
+function renderCategories(){const cats=['全部',...new Set(allProducts().map(x=>x.category))];$('#categoryTabs').innerHTML=cats.map(x=>`<button class="${x===activeCategory?'active':''}" data-cat="${x}">${x}</button>`).join('');$$('[data-cat]').forEach(b=>b.onclick=()=>{activeCategory=b.dataset.cat;renderCategories();renderLibrary('#libraryList',$('#librarySearch').value)});}
+function addFromLibrary(id){const x=allProducts().find(p=>p.id===id);if(!x)return;project.items.push(item(x.category,x.name,x.spec,x.unit,1,x.cost,x.price));renderRows();renderSummary();persist();toast(`已添加：${x.name}`);}
+async function openDrawer(){renderCategories();renderLibrary('#libraryList',$('#librarySearch').value);$('#libraryDrawer').classList.remove('hidden');$('#drawerBackdrop').classList.remove('hidden');await loadProductCatalog();renderCategories();renderLibrary('#libraryList',$('#librarySearch').value);}
 function closeDrawer(){$('#libraryDrawer').classList.add('hidden');$('#drawerBackdrop').classList.add('hidden');}
 
-function smartSplit(){
+function ruleSplit(){
   const text=project.requirement||''; if(!text.trim()){toast('请先输入项目需求描述');return;}
   const rules=[[/半球|室内摄像|摄像头/, 'cam-dome-4m'],[/筒式|枪机|室外摄像/, 'cam-bullet-4m'],[/录像机|存储/, 'nvr-8'],[/硬盘/, 'disk-4t'],[/支架/, 'bracket'],[/立杆/, 'pole-2m'],[/poe|交换机/i, 'poe-8'],[/网线|布线|线材|管材/, 'pipe'],[/门禁/, 'access'],[/磁力锁/, 'lock'],[/施工|安装|调试/, 'labor']];
   const ids=[];rules.forEach(([r,id])=>{if(r.test(text))ids.push(id)});if(/摄像|监控/.test(text)&&!ids.includes('bracket'))ids.push('bracket');if(/摄像|监控/.test(text)&&!ids.includes('labor'))ids.push('labor');
@@ -153,11 +179,97 @@ function smartSplit(){
   unique.forEach(id=>{if(!project.items.some(x=>x.name===library.find(p=>p.id===id).name))addFromLibrary(id)}); toast(`已识别 ${unique.length} 类常用配置，请复核数量与规格`);
 }
 
+async function smartSplit(){
+  if(!(project.requirement||'').trim()){toast('请先输入项目需求描述');return;}
+  if(!serviceState.keyConfigured){toast('尚未配置 DeepSeek，先使用本地规则拆项');ruleSplit();return;}
+  const button=$('#smartSplit'),old=button.innerHTML;button.classList.add('loading-button');button.innerHTML='<span class="spinner"></span>AI分析中（约20–60秒）';$('#saveState').textContent='● DeepSeek 正在分析需求和知识库…';setAiRunStatus('running','正在读取报价案例和厂家价格，并请求 DeepSeek，请不要关闭页面…');
+  try{
+    aiSuggestion=await apiFetch('/api/ai/quote',{method:'POST',body:JSON.stringify({requirement:project.requirement,projectName:project.projectName,customerName:project.customerName,items:project.items})});
+    sessionStorage.setItem('weak-current-last-ai-result',JSON.stringify(aiSuggestion));renderAiSuggestion(aiSuggestion);openAiResult();const seconds=Math.max(1,Math.round((aiSuggestion.elapsedMs||0)/1000));const method=aiSuggestion.strategy==='case-template'?'历史案例套用':aiSuggestion.strategy==='rule-fallback'?'工程规则兜底':'AI分阶段拆解';setAiRunStatus(aiSuggestion.usedFallback?'warning':'success',`${method}完成：${aiSuggestion.items?.length||0} 项，耗时 ${seconds} 秒`);toast(`${method}完成，共 ${aiSuggestion.items?.length||0} 项`);
+  }catch(error){setAiRunStatus('error',`AI拆解失败：${error.message}`);toast(`AI拆解失败：${error.message}`,6000)}finally{button.classList.remove('loading-button');button.innerHTML=old;$('#saveState').textContent='● 已自动保存'}
+}
+
+function setAiRunStatus(type,text){const box=$('#aiRunStatus');box.className=`ai-run-status ${type||''}`;$('#aiRunStatusText').textContent=text;$('#viewLastAiResult').hidden=!aiSuggestion;}
+function openAiResult(){if(!aiSuggestion)return;renderAiSuggestion(aiSuggestion);const dialog=$('#aiDialog');if(dialog.open)dialog.close();try{dialog.showModal()}catch{dialog.setAttribute('open','')};dialog.scrollTop=0;}
+
+function renderAiSuggestion(result){
+  const strategyName={'case-template':'历史案例套用','ai-structured':'AI分阶段拆解','rule-fallback':'工程规则兜底'}[result.strategy]||'AI辅助拆解';
+  $('#aiSummary').textContent=result.summary||'AI已结合需求和本地知识库生成建议，请人工复核后再加入报价。';
+  $('#aiRows').innerHTML=(result.items||[]).map((x,i)=>`<tr><td>${i+1}</td><td><strong>${escapeHtml(x.name||'')}</strong><br><span class="category-mini">${escapeHtml(x.category||'其他')}</span></td><td>${escapeHtml(x.spec||'')}</td><td>${escapeHtml(x.unit||'项')}</td><td>${Number(x.qty)||0}</td><td>${money(x.cost)}</td><td>${money(x.price)}</td><td>${escapeHtml(x.source||'AI建议')}</td></tr>`).join('')||'<tr><td colspan="8" class="empty-state">AI没有返回可用明细</td></tr>';
+  $('#aiQuestions').innerHTML=(result.questions||[]).map(x=>`<div class="ai-note">• ${escapeHtml(x)}</div>`).join('')||'<div class="ai-note">暂无</div>';
+  $('#aiRisks').innerHTML=(result.risks||[]).map(x=>`<div class="ai-note">• ${escapeHtml(x)}</div>`).join('')||'<div class="ai-note">暂无</div>';
+  const matched=result.matchedCase?.name?`　匹配案例：${result.matchedCase.name}`:'';
+  $('#aiSources').textContent=`拆解方式：${strategyName}　模型/引擎：${result.model||serviceState.model}${matched}　引用资料：${(result.sources||[]).join('、')||'暂无匹配资料'}`;
+}
+
+function applyAiItems(){
+  const rows=aiSuggestion?.items||[];if(!rows.length){toast('没有可加入的AI明细');return;}
+  rows.forEach(x=>project.items.push(item(x.category||'其他',x.name||'待确认项目',x.spec||'',x.unit||'项',Number(x.qty)||1,Number(x.cost)||0,Number(x.price)||0)));
+  renderRows();renderSummary();persist('已加入AI建议');$('#aiDialog').close();showView('quote');toast(`已加入 ${rows.length} 项AI建议，请复核`);
+}
+
+async function refreshHealth(){
+  try{
+    serviceState=await apiFetch('/api/health');
+    $('#aiModeBadge').textContent=serviceState.keyConfigured?`DeepSeek · ${serviceState.model}`:'规则模式';$('#aiModeBadge').classList.toggle('ready',serviceState.keyConfigured);
+    $('#connectionBadge').textContent=serviceState.keyConfigured?'已配置':'未配置';$('#connectionBadge').classList.toggle('ready',serviceState.keyConfigured);
+    $('#deepseekModel').value=serviceState.model||'deepseek-flash';if(serviceState.knowledgePath)$('#knowledgePath').value=serviceState.knowledgePath;
+  }catch{serviceState={local:false,keyConfigured:false,model:'deepseek-flash'};$('#aiModeBadge').textContent='请使用本地启动器';}
+}
+
+async function refreshKnowledge(){
+  try{knowledgeState=await apiFetch('/api/knowledge');renderKnowledge(knowledgeState);await loadProductCatalog()}catch(error){toast(error.message)}
+}
+async function loadProductCatalog(){
+  try{const data=await apiFetch('/api/products');importedProducts=(data.products||[]).map(x=>({...x,vendor:true}));catalogMeta={count:importedProducts.length,sources:data.sources||[],duplicateCount:Number(data.duplicateCount)||0};const status=$('#catalogStatus');if(status){status.classList.remove('error');status.textContent=`已加载 ${catalogMeta.count} 个厂家产品 · ${catalogMeta.sources.length} 份价格资料 · ${catalogMeta.duplicateCount} 条重复型号已按后上传覆盖`};renderLibrary('#libraryPageGrid',$('#librarySearchPage')?.value||'');if(!$('#libraryDrawer').classList.contains('hidden')){renderCategories();renderLibrary('#libraryList',$('#librarySearch').value)}}catch(error){const status=$('#catalogStatus');if(status){status.textContent=`产品目录读取失败：${error.message}`;status.classList.add('error')}console.warn('厂家产品目录加载失败',error)}
+}
+function renderKnowledge(data){
+  const docs=data.documents||[],cases=docs.filter(x=>x.kind==='case'),prices=docs.filter(x=>x.kind==='price'),refs=docs.filter(x=>x.kind==='reference');
+  $('#caseCount').textContent=cases.length;$('#priceCount').textContent=prices.length;$('#referenceCount').textContent=refs.length;$('#knowledgeChars').textContent=new Intl.NumberFormat('zh-CN',{notation:'compact'}).format(docs.reduce((s,x)=>s+(x.chars||0),0));
+  if(data.knowledgePath)$('#knowledgePath').value=data.knowledgePath;
+  const profile=$('#formatProfile');profile.textContent=data.formatProfile?`已学习的报价格式规则\n\n${data.formatProfile}`:'';profile.classList.toggle('hidden',!data.formatProfile);
+  $('#knowledgeFiles').innerHTML=docs.length?docs.map(d=>`<article class="knowledge-file"><div class="file-icon">${escapeHtml((d.ext||'FILE').replace('.','').toUpperCase())}</div><div><h4>${escapeHtml(d.name)}</h4><p class="${d.error?'file-error':''}">${d.error?escapeHtml(d.error):`${Math.round((d.size||0)/1024)} KB · 已提取 ${(d.chars||0).toLocaleString()} 字符 · ${escapeHtml(d.path)}`}</p></div><span class="file-kind ${d.kind}">${d.kind==='case'?'报价案例':d.kind==='price'?'价格资料':'参考资料'}</span></article>`).join(''):'<div class="empty-state">尚未导入资料。可以指定文件夹扫描，或直接导入报价表和厂家价格表。</div>';
+}
+
+async function uploadKnowledge(files,kind){
+  for(const file of files){
+    toast(`正在导入：${file.name}`);
+    const response=await fetch('/api/knowledge/upload',{method:'POST',headers:{'x-file-name':encodeURIComponent(file.name),'x-file-kind':kind},body:file});
+    const data=await response.json();if(!response.ok)throw new Error(data.error||`导入失败：${file.name}`);knowledgeState=data;
+  }
+  renderKnowledge(knowledgeState);if(kind==='price')await loadProductCatalog();toast(kind==='price'?`已导入 ${files.length} 份价格表；同型号以后上传的价格为准`:`已导入 ${files.length} 个文件`,5000);
+}
+
+async function scanKnowledge(){
+  const button=$('#scanKnowledge'),old=button.innerHTML;button.classList.add('loading-button');button.innerHTML='<span class="spinner"></span>扫描中';
+  try{knowledgeState=await apiFetch('/api/knowledge/scan',{method:'POST',body:JSON.stringify({path:$('#knowledgePath').value.trim()})});renderKnowledge(knowledgeState);await refreshHealth();await loadProductCatalog();toast(`已索引 ${knowledgeState.indexed||0} 个资料文件，产品价格已去重更新`)}catch(error){toast(error.message)}finally{button.classList.remove('loading-button');button.innerHTML=old}
+}
+
+async function saveAiSettings(){
+  const button=$('#saveAiSettings'),old=button.innerHTML;button.classList.add('loading-button');button.innerHTML='<span class="spinner"></span>保存中';
+  try{await apiFetch('/api/settings',{method:'POST',body:JSON.stringify({apiKey:$('#deepseekKey').value.trim(),model:$('#deepseekModel').value})});$('#deepseekKey').value='';await refreshHealth();toast('DeepSeek 设置已加密保存到本机')}catch(error){toast(error.message)}finally{button.classList.remove('loading-button');button.innerHTML=old}
+}
+
+async function testAi(){
+  const button=$('#testAi'),old=button.innerHTML;button.classList.add('loading-button');button.innerHTML='<span class="spinner"></span>测试中';
+  try{const result=await apiFetch('/api/test-ai',{method:'POST',body:'{}'});toast(`${result.message||'连接成功'} · ${result.model}`)}catch(error){toast(error.message)}finally{button.classList.remove('loading-button');button.innerHTML=old}
+}
+
+async function clearAiKey(){
+  if(!confirm('确认清除本机保存的 DeepSeek API Key？'))return;
+  try{await apiFetch('/api/settings',{method:'POST',body:JSON.stringify({clearKey:true})});await refreshHealth();toast('本机 DeepSeek API Key 已清除')}catch(error){toast(error.message)}
+}
+
+async function analyzeFormat(){
+  const button=$('#analyzeFormat'),old=button.innerHTML;button.classList.add('loading-button');button.innerHTML='<span class="spinner"></span>分析中';
+  try{const result=await apiFetch('/api/format/analyze',{method:'POST',body:'{}'});knowledgeState.formatProfile=result.profile;renderKnowledge(knowledgeState);toast('历史报价格式规则已更新')}catch(error){toast(error.message)}finally{button.classList.remove('loading-button');button.innerHTML=old}
+}
+
 function showView(view){
   $$('.view-panel').forEach(x=>x.classList.add('hidden'));$(`#${view}View`).classList.remove('hidden');$$('.nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view===view));
-  if(view==='library'){activeCategory='全部';renderLibrary('#libraryPageGrid',$('#librarySearchPage').value)}if(view==='archive')renderArchive();
+  if(view==='library'){activeCategory='全部';loadProductCatalog().then(()=>renderLibrary('#libraryPageGrid',$('#librarySearchPage').value))}if(view==='archive')renderArchive();if(view==='knowledge')refreshKnowledge();if(view==='settings')refreshHealth();
 }
-function toast(text){const el=$('#toast');el.textContent=text;el.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('show'),2200);}
+function toast(text,duration=2200){const el=$('#toast');el.textContent=text;el.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('show'),duration);}
 
 function exportExcel(){
   const c=compute(), notes=project.quoteNotes.split('\n').filter(Boolean);
@@ -175,7 +287,15 @@ $('#librarySearch').oninput=e=>renderLibrary('#libraryList',e.target.value);$('#
 $('#smartSplit').onclick=smartSplit;$('#exportExcel').onclick=$('#dialogExcel').onclick=exportExcel;
 $('#printQuote').onclick=$('#dialogPrint').onclick=()=>{renderPrint();window.print()};
 $('#previewQuote').onclick=()=>{renderPrint();$('#previewDialog').showModal()};$('#closePreview').onclick=()=>$('#previewDialog').close();
+$('#closeAiDialog').onclick=$('#closeAiResult').onclick=()=>$('#aiDialog').close();$('#applyAiItems').onclick=applyAiItems;
+$('#viewLastAiResult').onclick=openAiResult;
+$('#refreshKnowledge').onclick=refreshKnowledge;$('#scanKnowledge').onclick=scanKnowledge;
+$('#caseUpload').onchange=async e=>{try{await uploadKnowledge([...e.target.files],'case')}catch(error){toast(error.message)}finally{e.target.value=''}};
+$('#priceUpload').onchange=async e=>{try{await uploadKnowledge([...e.target.files],'price')}catch(error){toast(error.message)}finally{e.target.value=''}};
+$('#saveAiSettings').onclick=saveAiSettings;$('#testAi').onclick=testAi;$('#analyzeFormat').onclick=analyzeFormat;
+$('#clearAiKey').onclick=clearAiKey;
+$('#toggleKey').onclick=()=>{const input=$('#deepseekKey');input.type=input.type==='password'?'text':'password';$('#toggleKey').textContent=input.type==='password'?'显示':'隐藏'};
 $$('.nav-item').forEach(b=>b.onclick=()=>showView(b.dataset.view));
 $('.collapse-btn').onclick=e=>{const body=$('.project-form');body.hidden=!body.hidden;e.currentTarget.textContent=body.hidden?'⌄':'⌃'};
 
-bindProject();renderRecent();renderArchive();renderLibrary('#libraryPageGrid');persist();
+try{aiSuggestion=JSON.parse(sessionStorage.getItem('weak-current-last-ai-result')||'null')}catch{}if(aiSuggestion)setAiRunStatus('success',`上次AI拆解结果：${aiSuggestion.items?.length||0} 项`);bindProject();renderRecent();renderArchive();renderLibrary('#libraryPageGrid');persist();refreshHealth();refreshKnowledge();loadProductCatalog();
