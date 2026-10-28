@@ -203,7 +203,7 @@ function parsePriceDocument(doc) {
     const category1Col=findCol([/一级大类/,/^大类$/,/产品大类/]);
     const category2Col=findCol([/二级大类/,/^小类$/,/产品小类/,/产品分类/]);
     const costCol=findCol([/^地核价$/,/普通渠道价格/,/采购价/,/供货价/,/成本价/,/^成本$/,/一般渠道价/,/渠道价/]);
-    const priceCol=findCol([/安装商指导价/,/^指导价/,/^一般渠道价$/,/用户最低限价/,/最低限价/,/建议零售价/,/销售价/,/市场价/,/含税价/,/^京东价$/,/售价/,/结算价/,/代理价/,/^价格$/,/^单价$/,/价格$/]);
+    const priceCol=findCol([/^京东价$/])||findCol([/安装商指导价/,/^指导价/,/^一般渠道价$/,/用户最低限价/,/最低限价/,/建议零售价/,/销售价/,/市场价/,/含税价/,/售价/,/结算价/,/代理价/,/^价格$/,/^单价$/,/价格$/]);
     const unitCol=findCol([/^单位$/,/计量单位/]);
     const model=(cells[modelCol]||'').replace(/\u00a0/g,' ').trim(),description=(cells[descCol]||'').trim();
     const sku=(cells[skuCol]||'').trim(),category1=(cells[category1Col]||'').trim(),category2=(cells[category2Col]||'').trim();
@@ -477,7 +477,7 @@ async function webSearch(query,limit=6){
 }
 function extractModelCodes(text=''){
   const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
-  return [...new Set([...String(text||'').matchAll(/[A-Za-z]{1,5}-[A-Za-z0-9][A-Za-z0-9\-]{3,}/g)].map(m=>norm(m[1])))].filter(c=>c.length>=5).sort((a,b)=>b.length-a.length);
+  return [...new Set([...String(text||'').matchAll(/[A-Za-z]{1,5}-[A-Za-z0-9][A-Za-z0-9\-]{3,}/g)].map(m=>norm(m[0])))].filter(c=>c.length>=5).sort((a,b)=>b.length-a.length);
 }
 function matchCatalogProduct(item){
   // 产品目录以型号命名（海康清单无价格、锐捷为型号价），可靠信号是型号代码
@@ -512,13 +512,14 @@ function matchCatalogProduct(item){
   return null;
 }
 async function enrichItems(items){
-  let catalogHits=0,webHits=0,costPriced=0;
+  let catalogHits=0,webHits=0,costPriced=0,catalogOverrides=0;
   await Promise.all(items.map(async it=>{
-    if(Number(it.price)>0)return;
     const p=matchCatalogProduct(it);
     if(p&&(Number(p.price)>0||Number(p.cost)>0)){
+      const hadPrice=Number(it.price)>0;
       it.cost=Number(p.cost)||0;it.price=Number(p.price)||Number(p.cost)||0;
-      it.source=`厂家产品库：${p.name}`.slice(0,80);catalogHits++;
+      it.source=`厂家产品库：${p.name}`.slice(0,80);
+      if(hadPrice)catalogOverrides++;else catalogHits++;
     }
   }));
   // 有成本无报价的：按平价补上并标注需核（避免价格列空着没法汇总）
@@ -531,7 +532,7 @@ async function enrichItems(items){
     const hit=results.find(r=>r.price);
     if(hit){it.price=hit.price;it.cost=Number(it.cost)||0;it.source=`联网参考价（待核）：${hit.title.slice(0,30)}`;webHits++}
   }));
-  return {catalogHits,webHits,costPriced};
+  return {catalogHits,webHits,costPriced,catalogOverrides};
 }
 
 async function api(req, res, url) {
@@ -590,7 +591,7 @@ async function api(req, res, url) {
     }
     const docs=relevantDocuments(query);
     const context=docs.map(d=>`【${d.kind==='price'?'设备价格资料':d.kind==='case'?'历史报价案例':'参考资料'}：${d.name}】\n${relevantSnippet(d,query)}`).join('\n\n');
-    const system=`你是弱电工程报价助手。先按前端设备、传输网络、存储管理、线缆辅材、施工服务五层拆解需求，再生成可人工复核的报价建议。大型项目按设备/材料类型汇总数量，不要逐点重复，明细最多30项。严禁编造资料中不存在的明确品牌价格；没有价格时填0并说明。输出严格JSON对象：{"summary":"","items":[{"category":"","name":"","spec":"","unit":"","qty":1,"cost":0,"price":0,"source":""}],"risks":[""],"questions":[""]}。成本价来自厂家资料，报价单价可参考历史案例；数量、规格和现场条件不明确时写入questions。${config.formatProfile?`\n历史报价格式规则：${config.formatProfile}`:''}`;
+    const system=`你是弱电工程报价助手。先按前端设备、传输网络、存储管理、线缆辅材、施工服务五层拆解需求，再生成可人工复核的报价建议。大型项目按设备/材料类型汇总数量，不要逐点重复，明细最多30项。严禁编造资料中不存在的明确品牌价格；没有价格时填0并说明。锐捷/睿易设备报价单价优先取价格表中的“京东价”列（无京东价列时取一般渠道价/用户最低限价），海康设备取“价格”列。输出严格JSON对象：{"summary":"","items":[{"category":"","name":"","spec":"","unit":"","qty":1,"cost":0,"price":0,"source":""}],"risks":[""],"questions":[""]}。成本价来自厂家资料，报价单价可参考历史案例；数量、规格和现场条件不明确时写入questions。${config.formatProfile?`\n历史报价格式规则：${config.formatProfile}`:''}`;
     let result=null,aiError=null;
     try{result=await callDeepSeek([{role:'system',content:system},{role:'user',content:`项目：${body.projectName||'未命名'}\n需求：${body.requirement||''}\n\n可用知识资料：\n${context||'暂无已索引资料'}`}],{json:true,maxTokens:8000,reasoningEffort:'low'});}
     catch(error){aiError=error.message;console.warn('DeepSeek调用失败，启用规则兜底：',aiError)}
@@ -602,6 +603,7 @@ async function api(req, res, url) {
     const enrichment=await enrichItems(normalized.items);
     const enrichNotes=[];
     if(enrichment.catalogHits)enrichNotes.push(`${enrichment.catalogHits} 项价格已按厂家产品库（海康/锐捷）对齐`);
+    if(enrichment.catalogOverrides)enrichNotes.push(`${enrichment.catalogOverrides} 项价格已按厂家产品库校准（产品库价优先，锐捷取京东价）`);
     if(enrichment.costPriced)enrichNotes.push(`${enrichment.costPriced} 项仅有成本价，已按平价暂填、报价需加毛利`);
     if(enrichment.webHits)enrichNotes.push(`${enrichment.webHits} 项已填联网参考价（需人工核实）`);
     if(aiError)enrichNotes.push('AI暂不可用，已按弱电工程规则生成基础清单，可重新点“AI辅助拆项”重试');
