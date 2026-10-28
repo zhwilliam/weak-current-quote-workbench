@@ -446,4 +446,15 @@ $('#toggleKey').onclick=()=>{const input=$('#deepseekKey');input.type=input.type
 $$('.nav-item').forEach(b=>b.onclick=()=>showView(b.dataset.view));
 $('.collapse-btn').onclick=e=>{const body=$('.project-form');body.hidden=!body.hidden;e.currentTarget.textContent=body.hidden?'⌄':'⌃'};
 
+$('#systemChips')?.addEventListener('click',e=>{
+  const chip=e.target.closest('.hero-chip');if(!chip)return;
+  const input=$('#requirementInput');const kw=chip.dataset.chip||chip.textContent.trim();
+  const cur=input.value.trim();
+  if(cur.includes(kw)){toast(`需求里已包含「${kw}」`);return}
+  input.value=cur?`${cur.replace(/[。；;，,]$/,'')}，需要${kw}。`:`需要${kw}。`;
+  input.dispatchEvent(new Event('input'));input.focus();
+  toast(`已添加「${kw}」到需求描述`);
+});
+try{const nick=(project.contact||'').trim().split(/\s+/)[0];if(nick){$('#userName').textContent=nick;$('#userAvatar').textContent=nick.slice(0,1)}}catch{}
+
 try{aiSuggestion=JSON.parse(sessionStorage.getItem('weak-current-last-ai-result')||'null')}catch{}if(aiSuggestion)setAiRunStatus('success',`上次AI拆解结果：${aiSuggestion.items?.length||0} 项`);bindProject();updateTemplateHint();renderRecent();renderArchive();renderLibrary('#libraryPageGrid');persist();refreshHealth();refreshKnowledge();loadProductCatalog();
