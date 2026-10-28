@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync } from 'node:fs';
+import { createReadStream, existsSync, appendFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile, readdir, stat, copyFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,16 @@ const allowedExt = new Set(['.xlsx', '.xls', '.csv', '.docx', '.txt', '.md']);
 const mime = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
 
 await mkdir(filesDir, { recursive: true });
+
+// 进程级兜底：未捕获异常/拒绝只记日志不退出，避免服务静默消失
+const crashLogFile = path.join(dataDir, 'server-crash.log');
+function logCrash(kind, error) {
+  const line = `[${new Date().toISOString()}] ${kind}: ${error?.stack || error?.message || error}\n`;
+  console.error(line);
+  try { appendFileSync(crashLogFile, line); } catch {}
+}
+process.on('uncaughtException', (error) => logCrash('uncaughtException', error));
+process.on('unhandledRejection', (reason) => logCrash('unhandledRejection', reason));
 
 const defaultConfig = {
   model: 'deepseek-flash',
@@ -456,7 +466,7 @@ async function api(req, res, url) {
     return send(res,200,{ok:true,keyConfigured:existsSync(keyFile),model:config.model});
   }
   if (req.method === 'POST' && url.pathname === '/api/test-ai') {
-    const result = await callDeepSeek([{role:'system',content:'只回复“连接成功”。'},{role:'user',content:'测试连接'}],{maxTokens:20});
+    const result = await callDeepSeek([{role:'system',content:'只回复“连接成功”。'},{role:'user',content:'测试连接'}],{maxTokens:200,reasoningEffort:'low'});
     return send(res,200,{ok:true,message:result.content,model:result.model,usage:result.usage});
   }
   if (req.method === 'GET' && url.pathname === '/api/knowledge') return send(res,200,publicKnowledge());
