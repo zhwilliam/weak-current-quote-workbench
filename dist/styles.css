@@ -10,3 +10,11 @@
 .ai-run-status{margin-top:9px;padding:9px 10px;border-radius:8px;background:#eef5ff;color:#345d91;font-size:10px;display:flex;align-items:center;justify-content:space-between;gap:10px}.ai-run-status.hidden{display:none}.ai-run-status.running{background:#fff7e6;color:#8a5d0a}.ai-run-status.success{background:#eaf8f2;color:#176c4f}.ai-run-status.warning{background:#fff4e4;color:#8d5e0a}.ai-run-status.error{background:#fff0f1;color:#a33a4b}.ai-run-status button{border:0;background:rgba(255,255,255,.72);color:inherit;padding:5px 8px;border-radius:6px;cursor:pointer;font-weight:700;white-space:nowrap}.catalog-status{margin:9px 0 4px;padding:8px 10px;border-radius:8px;background:#eef8f3;color:#256b52;font-size:9px;line-height:1.5}.catalog-status.error{background:#fff0f1;color:#a33a4b}
 .main-column,.main-column .card{min-width:0}
 .archive-card{cursor:pointer;position:relative}.archive-card.current{border-color:#91b5ef;box-shadow:0 6px 22px rgba(19,91,232,.09)}.archive-meta{display:flex;align-items:center;justify-content:space-between;gap:8px}.archive-current{font-size:9px;color:#176a4e;background:#e8f7f0;padding:4px 7px;border-radius:999px}.archive-actions{display:flex;gap:8px;margin-top:15px;padding-top:12px;border-top:1px solid #edf0f4}.archive-actions button{flex:1;border-radius:8px;padding:8px 10px;font-size:11px;font-weight:600;cursor:pointer}.archive-edit{border:1px solid #cbdaf4;background:#edf3ff;color:#1b5bc5}.archive-edit:hover{background:#dfeaff}.archive-delete{border:1px solid #f0cbd0;background:#fff5f6;color:#bd3d4f}.archive-delete:hover{background:#ffecef}
+.ai-section{margin:0 0 15px;border:1px solid var(--line);border-radius:10px;background:#fbfcfe;overflow:hidden}
+.ai-section>summary{cursor:pointer;padding:10px 14px;font-size:11px;font-weight:600;color:#314054;background:#f7f9fc;list-style:none}
+.ai-section>summary::-webkit-details-marker{display:none}
+.ai-section[open]>summary{border-bottom:1px solid var(--line)}
+.ai-section-body{padding:12px 14px}
+.ai-section .quote-table{min-width:0}
+.ai-section .quote-table td{font-size:10px;padding:7px 8px}
+.calc-table td:first-child{white-space:nowrap;font-weight:600;color:#314054}

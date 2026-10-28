@@ -176,26 +176,36 @@ function ruleSplit(){
   const rules=[[/半球|室内摄像|摄像头/, 'cam-dome-4m'],[/筒式|枪机|室外摄像/, 'cam-bullet-4m'],[/录像机|存储/, 'nvr-8'],[/硬盘/, 'disk-4t'],[/支架/, 'bracket'],[/立杆/, 'pole-2m'],[/poe|交换机/i, 'poe-8'],[/网线|布线|线材|管材/, 'pipe'],[/门禁/, 'access'],[/磁力锁/, 'lock'],[/施工|安装|调试/, 'labor']];
   const ids=[];rules.forEach(([r,id])=>{if(r.test(text))ids.push(id)});if(/摄像|监控/.test(text)&&!ids.includes('bracket'))ids.push('bracket');if(/摄像|监控/.test(text)&&!ids.includes('labor'))ids.push('labor');
   const unique=[...new Set(ids)]; if(!unique.length){toast('暂未识别到标准设备，请从资料库添加');return;}
-  unique.forEach(id=>{if(!project.items.some(x=>x.name===library.find(p=>p.id===id).name))addFromLibrary(id)}); toast(`已识别 ${unique.length} 类常用配置，请复核数量与规格`);
+  unique.forEach(id=>{const seed=library.find(p=>p.id===id);if(!seed)return;if(!project.items.some(x=>x.name===seed.name))addFromLibrary(id)}); toast(`已识别 ${unique.length} 类常用配置，请复核数量与规格`);
 }
 
 async function smartSplit(){
   if(!(project.requirement||'').trim()){toast('请先输入项目需求描述');return;}
-  if(!serviceState.keyConfigured){toast('尚未配置 DeepSeek，先使用本地规则拆项');ruleSplit();return;}
-  const button=$('#smartSplit'),old=button.innerHTML;button.classList.add('loading-button');button.innerHTML='<span class="spinner"></span>AI分析中（约20–60秒）';$('#saveState').textContent='● DeepSeek 正在分析需求和知识库…';setAiRunStatus('running','正在读取报价案例和厂家价格，并请求 DeepSeek，请不要关闭页面…');
+  const button=$('#smartSplit'),old=button.innerHTML;
+  button.classList.add('loading-button');button.disabled=true;button.innerHTML='<span class="spinner"></span><span id="smartSplitTimer">正在确认服务状态…</span>';$('#saveState').textContent='● 正在确认本地服务状态…';
+  try{await refreshHealth()}catch{}
+  if(!serviceState.local){setAiRunStatus('error','连不上本地服务（127.0.0.1:4173）');toast('连不上本地服务：请确认「启动弱电报价工作台」窗口已打开（或双击启动脚本），然后刷新页面重试',8000);button.classList.remove('loading-button');button.disabled=false;button.innerHTML=old;$('#saveState').textContent='● 已自动保存';return}
+  if(!serviceState.keyConfigured){toast('尚未配置 DeepSeek Key，已改用本地规则拆项');ruleSplit();button.classList.remove('loading-button');button.disabled=false;button.innerHTML=old;$('#saveState').textContent='● 已自动保存';return}
+  const started=Date.now();
+  const ticker=setInterval(()=>{const s=Math.round((Date.now()-started)/1000);const t=$('#smartSplitTimer');if(t)t.textContent=`AI分析中 ${s}s（大项目约需40–90秒）`;$('#saveState').textContent=`● DeepSeek 正在分析需求和知识库… ${s}s`},1000);
+  setAiRunStatus('running','正在读取报价案例和厂家价格，并请求 DeepSeek，请不要关闭页面…');
   try{
-    aiSuggestion=await apiFetch('/api/ai/quote',{method:'POST',body:JSON.stringify({requirement:project.requirement,projectName:project.projectName,customerName:project.customerName,items:project.items})});
-    sessionStorage.setItem('weak-current-last-ai-result',JSON.stringify(aiSuggestion));renderAiSuggestion(aiSuggestion);openAiResult();const seconds=Math.max(1,Math.round((aiSuggestion.elapsedMs||0)/1000));const method=aiSuggestion.strategy==='case-template'?'历史案例套用':aiSuggestion.strategy==='rule-fallback'?'工程规则兜底':'AI分阶段拆解';setAiRunStatus(aiSuggestion.usedFallback?'warning':'success',`${method}完成：${aiSuggestion.items?.length||0} 项，耗时 ${seconds} 秒`);toast(`${method}完成，共 ${aiSuggestion.items?.length||0} 项`);
-  }catch(error){setAiRunStatus('error',`AI拆解失败：${error.message}`);toast(`AI拆解失败：${error.message}`,6000)}finally{button.classList.remove('loading-button');button.innerHTML=old;$('#saveState').textContent='● 已自动保存'}
+    const timeout=new Promise((_,reject)=>setTimeout(()=>reject(new Error('AI分析超过180秒未返回，请重试；或先用「规则拆项」应急')),180000));
+    aiSuggestion=await Promise.race([apiFetch('/api/ai/quote',{method:'POST',body:JSON.stringify({requirement:project.requirement,projectName:project.projectName,customerName:project.customerName,items:project.items})}),timeout]);
+    try{sessionStorage.setItem('weak-current-last-ai-result',JSON.stringify(aiSuggestion))}catch{}
+    renderAiSuggestion(aiSuggestion);openAiResult();const seconds=Math.max(1,Math.round((aiSuggestion.elapsedMs||0)/1000));const method=aiSuggestion.strategy==='case-template'?'历史案例套用':aiSuggestion.strategy==='rule-fallback'?'工程规则兜底':'AI分阶段拆解';setAiRunStatus(aiSuggestion.usedFallback?'warning':'success',`${method}完成：${aiSuggestion.items?.length||0} 项，耗时 ${seconds} 秒`);toast(`${method}完成，共 ${aiSuggestion.items?.length||0} 项`);
+  }catch(error){setAiRunStatus('error',`AI拆解失败：${error.message}`);toast(`AI拆解失败：${error.message}`,6000)}finally{clearInterval(ticker);button.classList.remove('loading-button');button.disabled=false;button.innerHTML=old;$('#saveState').textContent='● 已自动保存'}
 }
 
-function setAiRunStatus(type,text){const box=$('#aiRunStatus');box.className=`ai-run-status ${type||''}`;$('#aiRunStatusText').textContent=text;$('#viewLastAiResult').hidden=!aiSuggestion;}
+function setAiRunStatus(type,text){const box=$('#aiRunStatus');if(box)box.className=`ai-run-status ${type||''}`;const t=$('#aiRunStatusText');if(t)t.textContent=text;const v=$('#viewLastAiResult');if(v)v.hidden=!aiSuggestion;}
 function openAiResult(){if(!aiSuggestion)return;renderAiSuggestion(aiSuggestion);const dialog=$('#aiDialog');if(dialog.open)dialog.close();try{dialog.showModal()}catch{dialog.setAttribute('open','')};dialog.scrollTop=0;}
 
 function renderAiSuggestion(result){
   const strategyName={'case-template':'历史案例套用','ai-structured':'AI分阶段拆解','rule-fallback':'工程规则兜底'}[result.strategy]||'AI辅助拆解';
   $('#aiSummary').textContent=result.summary||'AI已结合需求和本地知识库生成建议，请人工复核后再加入报价。';
-  $('#aiRows').innerHTML=(result.items||[]).map((x,i)=>`<tr><td>${i+1}</td><td><strong>${escapeHtml(x.name||'')}</strong><br><span class="category-mini">${escapeHtml(x.category||'其他')}</span></td><td>${escapeHtml(x.spec||'')}</td><td>${escapeHtml(x.unit||'项')}</td><td>${Number(x.qty)||0}</td><td>${money(x.cost)}</td><td>${money(x.price)}</td><td>${escapeHtml(x.source||'AI建议')}</td></tr>`).join('')||'<tr><td colspan="8" class="empty-state">AI没有返回可用明细</td></tr>';
+  $('#aiCalcs').innerHTML=(result.calculations||[]).map(c=>`<tr><td>${escapeHtml(c.item||'')}</td><td>${escapeHtml(c.formula||'')}</td><td><strong>${escapeHtml(c.result||'')}</strong></td></tr>`).join('')||'<tr><td colspan="3" class="empty-state">暂无测算过程</td></tr>';
+  $('#aiAssumptions').innerHTML=(result.assumptions||[]).map(a=>`<div class="ai-note">• <strong>${escapeHtml(a.param||'默认参数')}</strong>＝${escapeHtml(a.value||'')}${a.reason?`：${escapeHtml(a.reason)}`:''}</div>`).join('')||'<div class="ai-note">暂无</div>';
+  $('#aiRows').innerHTML=(result.items||[]).map((x,i)=>`<tr><td>${i+1}</td><td><strong>${escapeHtml(x.name||'')}</strong>${x.reason?`<br><span class="category-mini">选型理由：${escapeHtml(x.reason)}</span>`:''}<br><span class="category-mini">${escapeHtml(x.category||'其他')}</span></td><td>${escapeHtml(x.spec||'')}</td><td>${escapeHtml(x.unit||'项')}</td><td>${Number(x.qty)||0}</td><td>${money(x.cost)}</td><td>${money(x.price)}</td><td>${escapeHtml(x.source||'AI建议')}</td></tr>`).join('')||'<tr><td colspan="8" class="empty-state">AI没有返回可用明细</td></tr>';
   $('#aiQuestions').innerHTML=(result.questions||[]).map(x=>`<div class="ai-note">• ${escapeHtml(x)}</div>`).join('')||'<div class="ai-note">暂无</div>';
   $('#aiRisks').innerHTML=(result.risks||[]).map(x=>`<div class="ai-note">• ${escapeHtml(x)}</div>`).join('')||'<div class="ai-note">暂无</div>';
   const matched=result.matchedCase?.name?`　匹配案例：${result.matchedCase.name}`:'';

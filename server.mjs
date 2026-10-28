@@ -23,6 +23,7 @@ await mkdir(filesDir, { recursive: true });
 
 // 进程级兜底：未捕获异常/拒绝只记日志不退出，避免服务静默消失
 const crashLogFile = path.join(dataDir, 'server-crash.log');
+const requestLogFile = path.join(dataDir, 'server-requests.log');
 function logCrash(kind, error) {
   const line = `[${new Date().toISOString()}] ${kind}: ${error?.stack || error?.message || error}\n`;
   console.error(line);
@@ -203,11 +204,13 @@ function parsePriceDocument(doc) {
     const category1Col=findCol([/一级大类/,/^大类$/,/产品大类/]);
     const category2Col=findCol([/二级大类/,/^小类$/,/产品小类/,/产品分类/]);
     const costCol=findCol([/^地核价$/,/普通渠道价格/,/采购价/,/供货价/,/成本价/,/^成本$/,/一般渠道价/,/渠道价/]);
-    const priceCol=findCol([/^京东价$/])||findCol([/安装商指导价/,/^指导价/,/^一般渠道价$/,/用户最低限价/,/最低限价/,/建议零售价/,/销售价/,/市场价/,/含税价/,/售价/,/结算价/,/代理价/,/^价格$/,/^单价$/,/价格$/]);
+    const priceCol=findCol([/^京东价$/])||findCol([/安装商指导价/,/^指导价/,/^一般渠道价$/,/用户最低限价/,/最低限价/,/建议零售价/,/销售价/,/市场价/,/含税价/,/售价/,/结算价/,/代理价/,/单价/,/^价格$/,/价格$/]);
     const unitCol=findCol([/^单位$/,/计量单位/]);
+    const brandCol=findCol([/品牌/,/厂家/,/厂商/]);
     const model=(cells[modelCol]||'').replace(/\u00a0/g,' ').trim(),description=(cells[descCol]||'').trim();
     const sku=(cells[skuCol]||'').trim(),category1=(cells[category1Col]||'').trim(),category2=(cells[category2Col]||'').trim();
-    const classification=[category1,category2].filter(Boolean).join(' / '),spec=[description,classification,sku?`物料代码：${sku}`:''].filter(Boolean).join('；');
+    const brand=(cells[brandCol]||'').trim();
+    const classification=[category1,category2].filter(Boolean).join(' / '),spec=[description,classification,brand?`品牌：${brand}`:'',sku?`物料代码：${sku}`:''].filter(Boolean).join('；');
     const cost=numeric(cells[costCol]),price=numeric(cells[priceCol])||cost;
     if(!model || /^【.*】$/.test(model) || /系列】$/.test(model) || ((!cost&&!price)&&!sku)) continue;
     products.push({
@@ -396,15 +399,20 @@ function normalizeAiQuote(parsed) {
   const summary=roots.map(x=>x.summary||x.overview||x.description||x['概要']||x['说明']).find(Boolean)||'';
   const risks=roots.flatMap(x=>toArray(x.risks||x.warnings||x['风险'])).map(String);
   const questions=roots.flatMap(x=>toArray(x.questions||x.confirmations||x['待确认'])).map(String);
+  const toCalc=x=>{if(typeof x==='string')return {item:'',formula:x,result:''};if(!x||typeof x!=='object')return null;return {item:String(x.item||x['项目']||x.name||''),formula:String(x.formula||x['计算']||x.process||x.calculation||''),result:String(x.result||x['结论']||x.conclusion||'')}};
+  const calculations=roots.flatMap(x=>toArray(x.calculations||x['测算']||x.measurements)).map(toCalc).filter(x=>x&&(x.item||x.formula||x.result));
+  const toAssumption=x=>{if(typeof x==='string')return {param:'',value:x,reason:''};if(!x||typeof x!=='object')return null;return {param:String(x.param||x['参数']||x.name||''),value:String(x.value??x['取值']??''),reason:String(x.reason||x['理由']||x.note||'')}};
+  const assumptions=roots.flatMap(x=>toArray(x.assumptions||x['假设']||x.defaults||x.params)).map(toAssumption).filter(x=>x&&(x.param||x.value));
   items=items.map(x=>({
     category:String(x.category||x.system||x.type||x['分类']||x['系统']||'其他'),
     name:String(x.name||x.product||x.item||x['名称']||x['设备名称']||x['项目名称']||'待确认项目'),
     spec:String(x.spec||x.model||x.description||x['规格']||x['型号']||x['技术参数']||''),
     unit:String(x.unit||x['单位']||'项'),qty:numeric(x.qty??x.quantity??x['数量'])||1,
     cost:numeric(x.cost??x.cost_price??x['成本价']),price:numeric(x.price??x.unit_price??x['报价单价']??x['单价']),
-    source:String(x.source||x['来源']||'AI建议')
+    source:String(x.source||x['来源']||'AI建议'),
+    reason:String(x.reason||x['理由']||x.remark||x['备注']||x.note||'')
   })).filter(x=>x.name);
-  return {summary:String(summary),items,risks,questions};
+  return {summary,calculations,assumptions,items,risks,questions};
 }
 
 function fallbackQuote(requirement='') {
@@ -453,7 +461,7 @@ async function callDeepSeek(messages, { json = false, maxTokens = 4000, reasonin
   const response = await fetch('https://api.deepseek.com/chat/completions', { method:'POST', headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`}, body:JSON.stringify(payload), signal:AbortSignal.timeout(180000) });
   const data = await response.json().catch(()=>({}));
   if (!response.ok) throw new Error(data?.error?.message || `DeepSeek API 请求失败（${response.status}）`);
-  return { content:data.choices?.[0]?.message?.content || '', usage:data.usage || null, model:data.model || payload.model };
+  return { content:data.choices?.[0]?.message?.content || '', usage:data.usage || null, model:data.model || payload.model, finishReason:data.choices?.[0]?.finish_reason || '' };
 }
 
 function stripTags(value=''){return String(value).replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&nbsp;/g,' ').replace(/&#(\d+);/g,(_,c)=>String.fromCharCode(Number(c))).trim()}
@@ -486,8 +494,8 @@ function matchCatalogProduct(item){
   if(codes.length){
     for(const code of codes){
       const hits=(catalog.products||[]).filter(p=>{
-        if(!(Number(p.price)>0||Number(p.cost)>0))return false;
-        return norm(p.name).includes(code)||(p.sku&&norm(p.sku)===code);
+      if(!(Number(p.price)>0||Number(p.cost)>0))return false;
+      return norm(p.name).includes(code)||(p.sku&&norm(p.sku)===code)||norm(p.spec||'').includes(code);
       });
       if(hits.length){hits.sort((a,b)=>(Number(b.price)||0)-(Number(a.price)||0));return hits[0]}
     }
@@ -518,7 +526,9 @@ async function enrichItems(items){
     if(p&&(Number(p.price)>0||Number(p.cost)>0)){
       const hadPrice=Number(it.price)>0;
       it.cost=Number(p.cost)||0;it.price=Number(p.price)||Number(p.cost)||0;
-      it.source=`厂家产品库：${p.name}`.slice(0,80);
+      it.source=`价格资料：${p.name}`.slice(0,80);
+      const rawCode=String(p.spec||p.name||'').match(/[A-Za-z]{1,5}-[A-Za-z0-9][A-Za-z0-9\-]{3,}/)?.[0];
+      if(rawCode&&!(it.spec||'').toUpperCase().includes(rawCode.toUpperCase())&&!(it.name||'').toUpperCase().includes(rawCode.toUpperCase()))it.spec=`${rawCode}｜${it.spec||''}`.replace(/｜$/,'').slice(0,120);
       if(hadPrice)catalogOverrides++;else catalogHits++;
     }
   }));
@@ -591,10 +601,31 @@ async function api(req, res, url) {
     }
     const docs=relevantDocuments(query);
     const context=docs.map(d=>`【${d.kind==='price'?'设备价格资料':d.kind==='case'?'历史报价案例':'参考资料'}：${d.name}】\n${relevantSnippet(d,query)}`).join('\n\n');
-    const system=`你是弱电工程报价助手。先按前端设备、传输网络、存储管理、线缆辅材、施工服务五层拆解需求，再生成可人工复核的报价建议。大型项目按设备/材料类型汇总数量，不要逐点重复，明细最多30项。严禁编造资料中不存在的明确品牌价格；没有价格时填0并说明。锐捷/睿易设备报价单价优先取价格表中的“京东价”列（无京东价列时取一般渠道价/用户最低限价），海康设备取“价格”列。输出严格JSON对象：{"summary":"","items":[{"category":"","name":"","spec":"","unit":"","qty":1,"cost":0,"price":0,"source":""}],"risks":[""],"questions":[""]}。成本价来自厂家资料，报价单价可参考历史案例；数量、规格和现场条件不明确时写入questions。${config.formatProfile?`\n历史报价格式规则：${config.formatProfile}`:''}`;
+    const system=`你是弱电工程报价助手，按“先测算、后选型、再报价”的方法生成可人工复核的报价建议，推理过程必须可追溯。
+工作流程：
+1. 需求解析：提取给定条件；需求未给的工程参数（主码流码率、帧率、编码格式、供电方式、录像策略、存储方式、上墙模式等）采用行业默认值，并在 assumptions 中逐条声明取值与理由（如“400万H.265按4Mbps、25fps，画质与容量平衡点”）。
+2. 工程测算（calculations，必须写出计算过程，这是选型依据）：
+· 存储：单路日容量(GB)=码率×3600×24÷8÷1024；总需求(TB)=单路日容量×保存天数×路数÷1024；据此定录像机台数（注意单台接入路数与带宽上限）与每台硬盘数量（RAID5可用=(盘数-1)×单盘容量，留20%以上余量）。
+· 网络：每节点端口数=摄像机路数+上联口；PoE功率=单台功耗×路数，对照整机PoE预算（余量≥30%）；路数×码率≥100Mbps时禁用百兆PoE。
+· 显示：屏数→所需HDMI输出路数→解码器台数（每台HDMI路数×每路解码能力）。
+· 传输：按节点到中心的估算距离定光缆长度，并注明需现场实测。
+3. 选型拆项：按系统分类（前端设备/存储设备/网络设备/上墙显示/机房配套/平台软件/施工调试等，按项目实际系统调整）；已知品牌时给出典型型号或系列（如海康400万筒机DS-2CD3T46系列、32路8盘位录像机DS-9632N-I8系列、24口400W PoE交换机DS-3E2528P-HI系列、解码器DS-6916UD系列），spec必须以型号代码开头（如“DS-2CD3T46WDV3-L｜4MP｜H.265｜红外30m｜IP67”），型号不确定时写系列并标注“待选型确认”，严禁编造资料中没有的型号；每项必须写reason（选型理由，25字内，如“每节点1台，就近存25路”）。
+4. 施工与辅材按点位或节点汇总，不逐点重复；明细最多30项。
+价格规则：严禁编造资料中不存在的明确品牌价格；没有价格时填0并说明。锐捷/睿易设备报价单价优先取价格表中的“京东价”列（无京东价列时取一般渠道价/用户最低限价），海康设备取“价格”列。
+待确认（questions）：每条写清后果，格式“若……则……+预算影响”（如“若要求6Mbps全彩夜视，硬盘需升至8TB，预算约+1.1万”）。
+风险（risks）：写工程实施关键风险与缓解措施。
+输出严格JSON对象：{"summary":"","calculations":[{"item":"","formula":"","result":""}],"assumptions":[{"param":"","value":"","reason":""}],"items":[{"category":"","name":"","spec":"","unit":"","qty":1,"cost":0,"price":0,"source":"","reason":""}],"risks":[""],"questions":[""]}
+source字段说明控制在25字以内、spec控制在60字以内，避免输出过长。${config.formatProfile?`\n历史报价格式规则：${config.formatProfile}`:''}`;
     let result=null,aiError=null;
-    try{result=await callDeepSeek([{role:'system',content:system},{role:'user',content:`项目：${body.projectName||'未命名'}\n需求：${body.requirement||''}\n\n可用知识资料：\n${context||'暂无已索引资料'}`}],{json:true,maxTokens:8000,reasoningEffort:'low'});}
-    catch(error){aiError=error.message;console.warn('DeepSeek调用失败，启用规则兜底：',aiError)}
+    for(const maxTokens of [8000,16000]){
+      try{
+        const attempt=await callDeepSeek([{role:'system',content:system},{role:'user',content:`项目：${body.projectName||'未命名'}\n需求：${body.requirement||''}\n\n可用知识资料：\n${context||'暂无已索引资料'}`}],{json:true,maxTokens,reasoningEffort:'low'});
+        let parsed=null;try{parsed=parseAiObject(attempt.content)}catch{}
+        if(parsed&&normalizeAiQuote(parsed).items.length){result=attempt;break}
+        aiError=aiError||(attempt.finishReason==='length'?'AI输出被截断（配额不足）':'AI未返回可用明细');
+        console.warn(`AI结果不完整（maxTokens=${maxTokens}${attempt.finishReason?',finish='+attempt.finishReason:''}），提高配额重试`);
+      }catch(error){aiError=error.message;console.warn('DeepSeek调用失败：',aiError)}
+    }
     let normalized,usedFallback=false;
     if(result){
       try{normalized=normalizeAiQuote(parseAiObject(result.content));if(!normalized.items.length)throw new Error('AI未返回明细')}catch(error){aiError=aiError||error.message;console.warn('AI结构化结果异常，启用规则兜底：',error.message);normalized=fallbackQuote(body.requirement||'');usedFallback=true}
@@ -602,8 +633,8 @@ async function api(req, res, url) {
     // 价格增强：先对齐本地厂家产品库，仍未定价的走联网参考价；都查不到的留0并标记待核
     const enrichment=await enrichItems(normalized.items);
     const enrichNotes=[];
-    if(enrichment.catalogHits)enrichNotes.push(`${enrichment.catalogHits} 项价格已按厂家产品库（海康/锐捷）对齐`);
-    if(enrichment.catalogOverrides)enrichNotes.push(`${enrichment.catalogOverrides} 项价格已按厂家产品库校准（产品库价优先，锐捷取京东价）`);
+    if(enrichment.catalogHits)enrichNotes.push(`${enrichment.catalogHits} 项价格已按价格资料库对齐`);
+    if(enrichment.catalogOverrides)enrichNotes.push(`${enrichment.catalogOverrides} 项价格已按价格资料库校准（资料库价优先，锐捷取京东价）`);
     if(enrichment.costPriced)enrichNotes.push(`${enrichment.costPriced} 项仅有成本价，已按平价暂填、报价需加毛利`);
     if(enrichment.webHits)enrichNotes.push(`${enrichment.webHits} 项已填联网参考价（需人工核实）`);
     if(aiError)enrichNotes.push('AI暂不可用，已按弱电工程规则生成基础清单，可重新点“AI辅助拆项”重试');
@@ -628,8 +659,10 @@ if ((!catalog.products?.length) && knowledge.documents.some(d=>d.kind==='price')
 
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,`http://${req.headers.host||`${host}:${port}`}`);
+  const startedAt=Date.now();
   try{if(url.pathname.startsWith('/api/'))await api(req,res,url);else await serveStatic(req,res,url)}
   catch(error){console.error(error);send(res,500,{error:error.message||'本地服务错误'})}
+  finally{if(url.pathname.startsWith('/api/')){const ms=Date.now()-startedAt;try{appendFileSync(requestLogFile,`${new Date().toISOString()} ${req.method} ${url.pathname} -> ${res.statusCode} ${ms}ms\n`)}catch{}}}
 });
 server.listen(port,host,()=>console.log(`弱电报价工作台已启动：http://${host}:${port}`));
 

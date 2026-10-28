@@ -232,6 +232,8 @@
     <div class="dialog-head"><div><span class="eyebrow">DeepSeek 报价建议</span><h2>AI 辅助拆项结果</h2></div><button id="closeAiDialog" aria-label="关闭">×</button></div>
     <div class="ai-result-body">
       <div id="aiSummary" class="ai-summary"></div>
+      <details class="ai-section" open><summary>工程测算过程（数量与选型依据）</summary><div class="ai-section-body"><div class="table-wrap"><table class="quote-table calc-table"><thead><tr><th style="width:110px">测算项</th><th>计算过程</th><th style="width:320px">结论</th></tr></thead><tbody id="aiCalcs"></tbody></table></div></div></details>
+      <details class="ai-section" open><summary>假设与默认参数（需求未给定，采用行业默认值）</summary><div class="ai-section-body" id="aiAssumptions"></div></details>
       <div class="table-wrap"><table class="quote-table"><thead><tr><th>#</th><th>分类 / 名称</th><th>规格型号</th><th>单位</th><th>数量</th><th>成本价</th><th>报价价</th><th>资料来源</th></tr></thead><tbody id="aiRows"></tbody></table></div>
       <div class="ai-notes-grid"><section><h3>需要确认</h3><div id="aiQuestions"></div></section><section><h3>风险提示</h3><div id="aiRisks"></div></section></div>
       <div id="aiSources" class="ai-sources"></div>
