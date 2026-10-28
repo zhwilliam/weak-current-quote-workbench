@@ -48,7 +48,7 @@
           "arch": ["x64"]
         }
       ],
-      "artifactName": "弱电报价工作台-${version}-安装版.${ext}"
+      "artifactName": "WeakCurrentQuoteWorkbench-${version}-Setup.${ext}"
     },
     "nsis": {
       "oneClick": false,
