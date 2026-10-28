@@ -548,7 +548,7 @@ async function enrichItems(items){
 
 async function api(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/health') {
-    return send(res,200,{ok:true,local:true,keyConfigured:existsSync(keyFile),model:config.model,knowledgePath:config.knowledgePath,documents:knowledge.documents.length,cases:knowledge.documents.filter(d=>d.kind==='case').length,prices:knowledge.documents.filter(d=>d.kind==='price').length,products:catalog.products.length,formatProfile:config.formatProfile||''});
+    return send(res,200,{ok:true,local:true,keyConfigured:existsSync(keyFile),model:config.model,dataPath:dataDir,knowledgePath:config.knowledgePath,documents:knowledge.documents.length,cases:knowledge.documents.filter(d=>d.kind==='case').length,prices:knowledge.documents.filter(d=>d.kind==='price').length,products:catalog.products.length,formatProfile:config.formatProfile||''});
   }
   if (req.method === 'POST' && url.pathname === '/api/settings') {
     const body = await readJsonBody(req);

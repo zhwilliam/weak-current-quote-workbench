@@ -292,7 +292,7 @@ async function refreshHealth(){
     serviceState=await apiFetch('/api/health');
     $('#aiModeBadge').textContent=serviceState.keyConfigured?`DeepSeek · ${serviceState.model}`:'规则模式';$('#aiModeBadge').classList.toggle('ready',serviceState.keyConfigured);
     $('#connectionBadge').textContent=serviceState.keyConfigured?'已配置':'未配置';$('#connectionBadge').classList.toggle('ready',serviceState.keyConfigured);
-    $('#deepseekModel').value=serviceState.model||'deepseek-flash';if(serviceState.knowledgePath)$('#knowledgePath').value=serviceState.knowledgePath;
+    $('#deepseekModel').value=serviceState.model||'deepseek-flash';if(serviceState.knowledgePath)$('#knowledgePath').value=serviceState.knowledgePath;if(serviceState.dataPath&&$('#workDataPath'))$('#workDataPath').textContent=`工作数据位置：${serviceState.dataPath}`;
   }catch{serviceState={local:false,keyConfigured:false,model:'deepseek-flash'};$('#aiModeBadge').textContent='请使用本地启动器';}
 }
 
@@ -322,6 +322,12 @@ async function uploadKnowledge(files,kind){
 async function scanKnowledge(){
   const button=$('#scanKnowledge'),old=button.innerHTML;button.classList.add('loading-button');button.innerHTML='<span class="spinner"></span>扫描中';
   try{knowledgeState=await apiFetch('/api/knowledge/scan',{method:'POST',body:JSON.stringify({path:$('#knowledgePath').value.trim()})});renderKnowledge(knowledgeState);await refreshHealth();await loadProductCatalog();toast(`已索引 ${knowledgeState.indexed||0} 个资料文件，产品价格已去重更新`)}catch(error){toast(error.message)}finally{button.classList.remove('loading-button');button.innerHTML=old}
+}
+
+async function chooseKnowledgePath(){
+  if(!window.desktopBridge?.selectFolder){toast('浏览器版请直接输入文件夹绝对路径；Windows安装版支持文件夹选择器',4500);return}
+  const selected=await window.desktopBridge.selectFolder($('#knowledgePath').value.trim());
+  if(selected){$('#knowledgePath').value=selected;toast('已选择资料库文件夹，点击“扫描并建立索引”即可使用')}
 }
 
 async function saveAiSettings(){
@@ -438,6 +444,7 @@ $('#previewQuote').onclick=()=>{renderPrint();$('#previewDialog').showModal()};$
 $('#closeAiDialog').onclick=$('#closeAiResult').onclick=()=>$('#aiDialog').close();$('#applyAiItems').onclick=applyAiItems;
 $('#viewLastAiResult').onclick=openAiResult;
 $('#refreshKnowledge').onclick=refreshKnowledge;$('#scanKnowledge').onclick=scanKnowledge;
+$('#chooseKnowledgePath').onclick=chooseKnowledgePath;
 $('#caseUpload').onchange=async e=>{try{await uploadKnowledge([...e.target.files],'case')}catch(error){toast(error.message)}finally{e.target.value=''}};
 $('#priceUpload').onchange=async e=>{try{await uploadKnowledge([...e.target.files],'price')}catch(error){toast(error.message)}finally{e.target.value=''}};
 $('#saveAiSettings').onclick=saveAiSettings;$('#testAi').onclick=testAi;$('#analyzeFormat').onclick=analyzeFormat;
@@ -460,3 +467,4 @@ $('#systemChips')?.addEventListener('click',e=>{
 try{const nick=(project.contact||'').trim().split(/\s+/)[0];if(nick){$('#userName').textContent=nick;$('#userAvatar').textContent=nick.slice(0,1)}}catch{}
 
 try{aiSuggestion=JSON.parse(sessionStorage.getItem('weak-current-last-ai-result')||'null')}catch{}if(aiSuggestion)setAiRunStatus('success',`上次AI拆解结果：${aiSuggestion.items?.length||0} 项`);bindProject();updateTemplateHint();renderRecent();renderArchive();renderLibrary('#libraryPageGrid');persist();refreshHealth();refreshKnowledge();loadProductCatalog();
+window.desktopBridge?.getPaths().then(paths=>{const el=$('#workDataPath');if(el)el.textContent=`工作数据位置：${paths.workRoot}`}).catch(()=>{});

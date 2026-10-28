@@ -25,6 +25,7 @@ with sync_playwright() as p:
     assert page.locator(".summary-column").is_visible()
     assert page.locator("#heroKnowledge").is_visible()
     assert page.locator("#heroTemplate").is_visible()
+    assert page.locator("#chooseKnowledgePath").count() == 1
     page.screenshot(path=str(PREVIEW), full_page=False)
 
     requirement = "小区视频监控系统报价清单（100点位，含20个高空摄像头）"

@@ -238,8 +238,8 @@
           <section class="card knowledge-control">
             <div class="card-heading"><div><span class="step-badge">01</span><div><h3>指定知识库文件夹</h3><p>扫描文件夹中的 Excel、Word、CSV 和文本资料</p></div></div></div>
             <div class="knowledge-body">
-              <label class="full-label compact">本机文件夹绝对路径<div class="path-row"><input id="knowledgePath" type="text" placeholder="D:\知识库\弱电报价资料"><button class="btn primary" id="scanKnowledge">扫描并建立索引</button></div></label>
-              <div class="local-note">只读扫描，不会修改原文件。浏览器不能自行读取任意路径，因此由本地服务按你填写的位置读取。</div>
+              <label class="full-label compact">本机文件夹绝对路径<div class="path-row"><input id="knowledgePath" type="text" placeholder="D:\知识库\弱电报价资料"><button class="btn ghost" id="chooseKnowledgePath" type="button">选择文件夹</button><button class="btn primary" id="scanKnowledge">扫描并建立索引</button></div></label>
+              <div class="local-note"><span id="workDataPath">工作数据位置：正在读取…</span><br>资料库位置可以自定义；扫描只读取原文件，不会修改原文件。</div>
             </div>
           </section>
           <section class="card knowledge-control">
@@ -271,7 +271,7 @@
           <aside class="card security-card">
             <span class="security-icon">⌾</span><h3>本地安全方式</h3>
             <ul><li>API Key 使用 Windows DPAPI 加密。</li><li>只有当前 Windows 账户可以解密。</li><li>密钥不会进入网页源码或Excel文件。</li><li>调用AI时，需求和检索到的资料片段会发送至 DeepSeek。</li></ul>
-            <div class="security-path">密文位置<br><code>.data/deepseek-key.dpapi</code></div>
+            <div class="security-path">密文位置<br><code>工作数据\业务数据\deepseek-key.dpapi</code></div>
           </aside>
         </div>
       </div>

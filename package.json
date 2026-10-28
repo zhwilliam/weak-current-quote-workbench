@@ -1,6 +1,6 @@
 {
   "name": "weak-current-quote-workbench",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "本地运行的弱电工程智能报价工作台",
   "private": true,
   "main": "electron-main.cjs",
@@ -16,7 +16,8 @@
   },
   "devDependencies": {
     "electron": "45.1.0",
-    "electron-builder": "26.0.12"
+    "electron-builder": "26.0.12",
+    "rcedit": "5.0.2"
   },
   "build": {
     "appId": "com.zhwilliam.weakcurrentquote",
@@ -31,14 +32,20 @@
       "dist/**/*",
       "server.mjs",
       "electron-main.cjs",
+      "preload.cjs",
       "package.json"
     ],
     "extraResources": [
       {
         "from": "node_modules/@officecli/officecli/vendor/officecli.exe",
         "to": "officecli/officecli.exe"
+      },
+      {
+        "from": "seed-data",
+        "to": "seed-data"
       }
     ],
+    "afterPack": "scripts/after-pack.cjs",
     "win": {
       "icon": "build/icon.ico",
       "signAndEditExecutable": false,

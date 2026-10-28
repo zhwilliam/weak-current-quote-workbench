@@ -1,6 +1,7 @@
 .data/
 *.log
 node_modules/
+.desktop-data/
 release/
 ui-redesign-preview.png
 *.exe
