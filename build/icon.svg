@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="80" y1="48" x2="448" y2="472" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F8FBFF"/><stop offset="1" stop-color="#E7F0FF"/>
+    </linearGradient>
+    <linearGradient id="a" x1="80" y1="72" x2="392" y2="384" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#34D9FF"/><stop offset="1" stop-color="#1672FF"/>
+    </linearGradient>
+    <linearGradient id="b" x1="432" y1="136" x2="168" y2="448" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#288DFF"/><stop offset="1" stop-color="#173DE8"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#1249CC" flood-opacity=".25"/>
+    </filter>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="116" fill="url(#bg)"/>
+  <g filter="url(#shadow)">
+    <path d="M74 158 221 70l213 123v114L294 389V283l50-29-123-71-66 40v114L74 384Z" fill="url(#a)"/>
+    <path d="M454 147v221L307 456 94 333V219l139-82v106l-49 29 123 71 66-40V188Z" fill="url(#b)"/>
+    <path d="m155 223 66-40 123 71-50 29-73-42-66 40Z" fill="#A5ECFF" opacity=".70"/>
+  </g>
+</svg>

@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(root, 'dist');
-const dataDir = path.join(root, '.data');
+const dataDir = process.env.WEAK_CURRENT_DATA_DIR ? path.resolve(process.env.WEAK_CURRENT_DATA_DIR) : path.join(root, '.data');
 const filesDir = path.join(dataDir, 'knowledge');
 const configFile = path.join(dataDir, 'config.json');
 const keyFile = path.join(dataDir, 'deepseek-key.dpapi');
@@ -16,6 +16,7 @@ const indexFile = path.join(dataDir, 'knowledge-index.json');
 const catalogFile = path.join(dataDir, 'product-catalog.json');
 const port = Number(process.env.PORT || 4173);
 const host = '127.0.0.1';
+const officeCliCommand = process.env.OFFICECLI_PATH || 'officecli';
 const allowedExt = new Set(['.xlsx', '.xls', '.csv', '.docx', '.txt', '.md']);
 const mime = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};
 
@@ -34,7 +35,7 @@ process.on('unhandledRejection', (reason) => logCrash('unhandledRejection', reas
 
 const defaultConfig = {
   model: 'deepseek-flash',
-  knowledgePath: path.dirname(root),
+  knowledgePath: process.env.WEAK_CURRENT_KNOWLEDGE_PATH || path.dirname(root),
   formatProfile: '',
   updatedAt: new Date().toISOString()
 };
@@ -104,10 +105,10 @@ async function extractOffice(file, kind) {
   if (['.txt', '.md', '.csv'].includes(ext)) return (await readFile(file, 'utf8')).slice(0, 2000000);
   const mode = kind === 'case' ? 'annotated' : 'text';
   try {
-    return cleanOfficeText(await runProcess('officecli', ['view', file, mode, '--max-lines', '12000'], '', 180000));
+    return cleanOfficeText(await runProcess(officeCliCommand, ['view', file, mode, '--max-lines', '12000'], '', 180000));
   } catch (error) {
     if (mode !== 'text') {
-      try { return cleanOfficeText(await runProcess('officecli', ['view', file, 'text', '--max-lines', '12000'], '', 180000)); } catch {}
+      try { return cleanOfficeText(await runProcess(officeCliCommand, ['view', file, 'text', '--max-lines', '12000'], '', 180000)); } catch {}
     }
     throw new Error(`officecli 读取失败：${error.message}`);
   }

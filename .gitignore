@@ -1,3 +1,8 @@
 .data/
 *.log
+node_modules/
+release/
+ui-redesign-preview.png
+*.exe
+*.blockmap
 

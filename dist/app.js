@@ -443,6 +443,8 @@ $('#priceUpload').onchange=async e=>{try{await uploadKnowledge([...e.target.file
 $('#saveAiSettings').onclick=saveAiSettings;$('#testAi').onclick=testAi;$('#analyzeFormat').onclick=analyzeFormat;
 $('#clearAiKey').onclick=clearAiKey;
 $('#toggleKey').onclick=()=>{const input=$('#deepseekKey');input.type=input.type==='password'?'text':'password';$('#toggleKey').textContent=input.type==='password'?'显示':'隐藏'};
+$('#heroKnowledge').onclick=()=>showView('knowledge');
+$('#heroTemplate').onclick=()=>{const target=$('#quoteTemplate');target?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>target?.focus(),450)};
 $$('.nav-item').forEach(b=>b.onclick=()=>showView(b.dataset.view));
 $('.collapse-btn').onclick=e=>{const body=$('.project-form');body.hidden=!body.hidden;e.currentTarget.textContent=body.hidden?'⌄':'⌃'};
 

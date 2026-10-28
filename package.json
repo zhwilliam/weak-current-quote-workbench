@@ -1,0 +1,63 @@
+{
+  "name": "weak-current-quote-workbench",
+  "version": "1.0.0",
+  "description": "本地运行的弱电工程智能报价工作台",
+  "private": true,
+  "main": "electron-main.cjs",
+  "author": "zhwilliam",
+  "license": "UNLICENSED",
+  "scripts": {
+    "desktop": "electron .",
+    "build:win": "electron-builder --win nsis --x64",
+    "test:ui": "python tests/ui_smoke.py"
+  },
+  "dependencies": {
+    "@officecli/officecli": "1.0.159"
+  },
+  "devDependencies": {
+    "electron": "45.1.0",
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "com.zhwilliam.weakcurrentquote",
+    "productName": "弱电报价工作台",
+    "copyright": "Copyright © 2026 zhwilliam",
+    "asar": true,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "server.mjs",
+      "electron-main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "node_modules/@officecli/officecli/vendor/officecli.exe",
+        "to": "officecli/officecli.exe"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "弱电报价工作台-${version}-安装版.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "弱电报价工作台",
+      "uninstallDisplayName": "弱电报价工作台"
+    }
+  }
+}
