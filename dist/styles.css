@@ -817,6 +817,7 @@ h1,h2,h3,h4,p{margin:0}
 .attach-dialog-body th{background:var(--brand-tint);color:#2A55A8;font-weight:600;position:sticky;top:0;z-index:1}
 .attach-warn{background:#FFF4DC;color:#8A5D0A;border-radius:8px;padding:8px 10px;font-size:11px;line-height:1.6;margin-bottom:12px}
 .attach-warn.err{background:#FDECEC;color:#B4272B}
+.attach-flag{display:inline-block;background:#FFF4DC;color:#8A5D0A;border-radius:4px;padding:0 4px;font-size:9px;line-height:1.6;margin-left:4px;vertical-align:middle;white-space:nowrap}
 .attach-textbox{background:#FAFBFD;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:11px;line-height:1.7;color:var(--ink);max-height:230px;overflow:auto;white-space:pre-wrap;word-break:break-word}
 .attach-tagline{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .attach-tagline span{background:var(--brand-tint);color:var(--brand-1);border-radius:999px;padding:2px 8px;font-size:10px}

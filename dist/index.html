@@ -338,7 +338,8 @@
             </div>
           </section>
           <section class="card knowledge-control">
-            <div class="card-heading"><div><span class="step-badge">02</span><div><h3>扫描件 OCR（可选）</h3><p>识别图片型图纸或扫描版 PDF 的文字</p></div></div></div>
+            <div class="card-heading"><div><span class="step-badge">02</span><div><h3>扫描件识别（可选）</h3><p>图片与扫描版 PDF 默认用 DeepSeek 直接读图；此处配置百度 OCR 作为兜底</p></div></div></div>
+            <div class="local-note" style="margin-bottom:10px">图片（jpg/png/webp）与扫描版 PDF 现在由 <b>deepseek-flash 读图识别</b>，能认出设备行、型号、数量，图纸还能读出点位与设备数量。<br>只有在你<b>未配置 DeepSeek 密钥</b>、或想换一种识别方式时，才需要下面这组百度 OCR 密钥。</div>
             <div class="knowledge-body">
               <div class="local-note" id="ocrState" style="margin-bottom:10px">正在读取 OCR 配置…</div>
               <label>百度智能云 API Key<div class="secret-row"><input id="ocrApiKey" type="password" autocomplete="off" placeholder="留空则不修改"><button id="toggleOcrKey" class="btn ghost" type="button">显示</button></div></label>

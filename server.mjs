@@ -6,9 +6,25 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import Module from 'node:module';
 import { parseDxf, summarizeDrawingTexts, summarizeDwgNames, attachmentTypeOf } from './attachments.mjs';
+import { VISION_LIMITS, VISION_PROMPT, multiPagePrompt, prepareImageForVision, renderPdfPageToImage, visionListToItems } from './vision.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
+
+// 打包后 pdfjs 位于 resources/vendor/pdfjs，它内部用 createRequire(import.meta.url) 硬解析
+// '@napi-rs/canvas'。该目录下没有 node_modules，需要把 app.asar.unpacked/node_modules
+// 加入 NODE_PATH，否则扫描版 PDF 渲染会报 Cannot find module '@napi-rs/canvas'。
+if (process.resourcesPath) {
+  try {
+    const unpackedModules = path.join(process.resourcesPath, 'app.asar.unpacked', 'node_modules');
+    if (existsSync(unpackedModules)) {
+      process.env.NODE_PATH = [unpackedModules, process.env.NODE_PATH].filter(Boolean).join(path.delimiter);
+      Module._initPaths();
+    }
+  } catch { /* NODE_PATH 是兜底手段，失败不影响主流程 */ }
+}
+
 const dist = path.join(root, 'dist');
 const dataDir = process.env.WEAK_CURRENT_DATA_DIR ? path.resolve(process.env.WEAK_CURRENT_DATA_DIR) : path.join(root, '.data');
 const filesDir = path.join(dataDir, 'knowledge');
@@ -1375,7 +1391,186 @@ async function baiduOcr(imageBuffer) {
   return (data.words_result || []).map((w) => w.words).join('\n');
 }
 
+// ---- DeepSeek 视觉（deepseek-flash 原生支持图片输入）----
+const VISION_MODEL_HINT = 'deepseek-flash';
+
+async function callDeepSeekVision(prompt, images, { maxTokens = 16000 } = {}) {
+  const apiKey = await unprotectSecret();
+  if (!apiKey) throw new Error('尚未配置 DeepSeek API Key，无法识别图片。请到「AI 设置」填写密钥。');
+  if (!images.length) throw new Error('没有可识别的图片');
+
+  const content = [{ type: 'text', text: prompt }];
+  for (const img of images) {
+    content.push({
+      type: 'image_url',
+      image_url: {
+        url: `data:${img.mime || 'image/jpeg'};base64,${img.buffer.toString('base64')}`,
+        detail: 'high',
+      },
+    });
+  }
+
+  const payload = { model: config.model || VISION_MODEL_HINT, messages: [{ role: 'user', content }], stream: false, max_tokens: maxTokens };
+  const response = await fetch('https://api.deepseek.com/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(300000),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const msg = data?.error?.message || `DeepSeek 视觉请求失败（${response.status}）`;
+    if (/image|vision|multimodal|content.*type/i.test(msg)) {
+      throw new Error(`${msg}。请在「AI 设置」把模型切换为 ${VISION_MODEL_HINT}（该模型支持图片，纯文本模型无法读图）。`);
+    }
+    throw new Error(msg);
+  }
+
+  const text = data.choices?.[0]?.message?.content || '';
+  const finish = data.choices?.[0]?.finish_reason || '';
+  const usage = data.usage || null;
+
+  // 思考型模型可能把 max_tokens 全花在 reasoning 上，导致正文为空
+  if (!text.trim()) {
+    throw new Error(`模型未返回正文（finish_reason=${finish || 'unknown'}）。图片信息量较大时思考会占用大量 token，请重试或更换更清晰的图片。`);
+  }
+
+  const jsonText = text.match(/\{[\s\S]*\}/)?.[0];
+  if (!jsonText) throw new Error('模型返回内容不是可解析的 JSON，请重试');
+  let parsed;
+  try { parsed = JSON.parse(jsonText); } catch { throw new Error('模型返回的 JSON 格式异常，请重试'); }
+  return { parsed, raw: text, usage, finishReason: finish, model: data.model || payload.model };
+}
+
+/** 型号与金额二次校验：残缺型号、对不上产品库、金额不自洽都要能被看见 */
+function verifyVisionItems(items, parsed) {
+  // 产品库里没有独立的 model 字段（实测 3346 条 model 全为 null），型号写在 name 里
+  const hay = [];
+  for (const p of catalog.products || []) {
+    const t = `${p.name || ''} ${p.spec || ''}`.toUpperCase();
+    if (t.trim().length >= 4) hay.push(t);
+  }
+  const uncertain = new Set((parsed?.uncertain || []).map((x) => String(x || '').toLowerCase()));
+  let unverified = 0, amountMismatch = 0;
+
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const model = String(it.model || '').trim();
+    // 1) 型号是否能在产品库里找到（子串匹配：AI 给短型号，库里可能是带封装后缀的长型号）
+    it.modelVerified = false;
+    if (model.length >= 4 && hay.length) {
+      const up = model.toUpperCase();
+      it.modelVerified = hay.some((t) => t.includes(up));
+    }
+    if (!it.modelVerified) unverified++;
+
+    // 2) 模型自己报告不确定的字段
+    const seq = i + 1;
+    it.modelUncertain = uncertain.has(`item${seq}.model`) || uncertain.has(`items[${i}].model`);
+
+    // 3) 合价是否等于 数量×单价
+    const qty = Number(it.qty) || 0;
+    const price = Number(it.deviceUnit) || 0;
+    const lineTotal = Number(it.lineTotal) || 0;
+    if (qty > 0 && price > 0 && lineTotal > 0) {
+      const expect = qty * price;
+      if (Math.abs(expect - lineTotal) > Math.max(1, expect * 0.01)) {
+        it.amountMismatch = true;
+        it.expectedTotal = Math.round(expect * 100) / 100;
+        amountMismatch++;
+      }
+    }
+  }
+  return { unverified, amountMismatch, knownModelCount: hay.length };
+}
+
 async function analyzeImageFile(file) {
+  // 优先走 DeepSeek 视觉；未配置 AI 密钥时才退回云 OCR
+  const hasAiKey = existsSync(keyFile);
+  if (hasAiKey) {
+    const prepared = await prepareImageForVision(await readFile(file));
+    const { parsed, usage, model } = await callDeepSeekVision(VISION_PROMPT, [prepared]);
+    const kind = String(parsed?.kind || '').toLowerCase();
+
+    if (kind === 'quote_list') {
+      const items = visionListToItems(parsed, (name, mdl) => caseCategory('', '', `${name} ${mdl}`));
+      if (!items.length) throw new Error('图片看起来是报价清单，但没有识别出设备行。请确认图片清晰、表格完整。');
+      const check = verifyVisionItems(items, parsed);
+      const missingPrice = items.filter((it) => !(Number(it.deviceUnit) > 0)).length;
+      const missingModel = items.filter((it) => !String(it.model || '').trim()).length;
+      const missingQty = items.filter((it) => !(Number(it.qty) > 0)).length;
+      const byCategory = {};
+      for (const it of items) byCategory[it.category] = (byCategory[it.category] || 0) + 1;
+      const warnings = [`由 ${model} 读图识别`];
+      if (parsed?.confidence && parsed.confidence !== 'high') warnings.push(`模型自评置信度：${parsed.confidence}`);
+      if (missingPrice) warnings.push(`${missingPrice} 条没有读到单价`);
+      if (missingModel) warnings.push(`${missingModel} 条没有读到型号`);
+      if (check.unverified) warnings.push(`${check.unverified} 条型号未在产品库找到，请核对`);
+      if (check.amountMismatch) warnings.push(`${check.amountMismatch} 条「数量×单价」与合价不一致`);
+      if (Array.isArray(parsed?.uncertain) && parsed.uncertain.length) warnings.push(`模型标注不确定：${parsed.uncertain.slice(0, 6).join('、')}`);
+      return {
+        status: 'ok',
+        type: 'list',
+        columns: {
+          name: parsed?.columns?.name || '设备名称',
+          model: parsed?.columns?.model || '规格型号',
+          qty: parsed?.columns?.qty || '数量',
+          price: parsed?.columns?.price || '单价',
+        },
+        items,
+        summary: {
+          rowCount: items.length,
+          missingPrice, missingModel, missingQty, derivedPriceCount: 0,
+          byCategory,
+          totalAmount: items.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.deviceUnit) || 0), 0),
+          source: 'vision', model, confidence: parsed?.confidence || '', usage,
+          unverifiedModel: check.unverified, amountMismatch: check.amountMismatch,
+          uncertain: parsed?.uncertain || [],
+        },
+        warning: warnings.join('；'),
+      };
+    }
+
+    // 图纸或其它类型：保留图纸摘要结构，同时把视觉结构化结果一起返回
+    const texts = Array.isArray(parsed?.texts) ? parsed.texts.map((t) => String(t).trim()).filter(Boolean) : [];
+    const devices = Array.isArray(parsed?.devices) ? parsed.devices : [];
+    const systems = Array.isArray(parsed?.systems) ? parsed.systems : [];
+    const notes = Array.isArray(parsed?.notes) ? parsed.notes : [];
+    const deviceLines = devices.map((d) => `${d?.category || '设备'} ×${d?.qty ?? '?'}`).filter(Boolean);
+    const summaryBase = summarizeDrawingTexts([...texts, ...deviceLines, ...notes], [], []);
+    return {
+      status: 'ok',
+      texts,
+      summary: {
+        ...summaryBase,
+        pageCount: parsed?.pageCount || 1,
+        chars: texts.join('\n').length,
+        scanned: true,
+        sheetNo: parsed?.sheetNo || '',
+        sheetTitle: parsed?.sheetTitle || '',
+        floor: parsed?.floor || '',
+        systems,
+        devices,
+        notes,
+        totalPoints: parsed?.totalPoints ?? null,
+        kind: kind || 'drawing',
+        source: 'vision',
+        model,
+        confidence: parsed?.confidence || '',
+        uncertain: parsed?.uncertain || [],
+        usage,
+      },
+      warning: [
+        `由 ${model} 读图识别`,
+        parsed?.sheetNo ? `图号 ${parsed.sheetNo}` : '',
+        systems.length ? `涉及系统 ${systems.join('、')}` : '',
+        devices.length ? `图上设备 ${devices.length} 类` : '',
+        Array.isArray(parsed?.uncertain) && parsed.uncertain.length ? `不确定：${parsed.uncertain.slice(0, 5).join('、')}` : '',
+      ].filter(Boolean).join('；'),
+    };
+  }
+
+  // 没有 AI 密钥 → 退回云 OCR（需用户自行配置百度 OCR）
   const st = ocrStatus();
   if (!st.enabled) {
     return {
@@ -1414,6 +1609,133 @@ async function loadPdfjs() {
   return pdfjsCache;
 }
 
+/** 扫描版 PDF：逐页渲染成图片，交给视觉模型识别，并合并多页结果 */
+async function analyzeScannedPdfByVision(doc, pageCount) {
+  const limit = Math.min(pageCount, VISION_LIMITS.maxPdfPages);
+  const images = [];
+  for (let i = 1; i <= limit; i++) {
+    const page = await doc.getPage(i);
+    const img = await renderPdfPageToImage(page);
+    images.push({ ...img, page: i });
+  }
+  if (!images.length) throw new Error('PDF 页面渲染失败');
+
+  const parsedList = [];
+  const usages = [];
+  let model = '';
+  for (let i = 0; i < images.length; i += VISION_LIMITS.batchPages) {
+    const batch = images.slice(i, i + VISION_LIMITS.batchPages);
+    const prompt = batch.length > 1 ? multiPagePrompt(batch.length) : VISION_PROMPT;
+    const r = await callDeepSeekVision(prompt, batch);
+    parsedList.push(r.parsed);
+    usages.push(r.usage);
+    model = r.model || model;
+  }
+
+  // 合并多页：清单行累积；图纸信息取首个非空
+  const listItems = [];
+  const texts = [];
+  const devices = [];
+  const notes = [];
+  const uncertain = [];
+  const systems = [];
+  let columns = null;
+  let sheetNo = '', sheetTitle = '', floor = '';
+  let totalPoints = null;
+  let confidence = 'high';
+  const rank = { high: 3, medium: 2, low: 1 };
+
+  for (const p of parsedList) {
+    const kind = String(p?.kind || '').toLowerCase();
+    if (Array.isArray(p?.uncertain)) uncertain.push(...p.uncertain);
+    if (p?.confidence && (rank[p.confidence] || 0) < (rank[confidence] || 3)) confidence = p.confidence;
+    if (kind === 'quote_list') {
+      if (!columns) columns = p.columns || null;
+      for (const it of p.items || []) listItems.push(it);
+    } else {
+      if (Array.isArray(p?.texts)) texts.push(...p.texts.map((t) => String(t).trim()).filter(Boolean));
+      if (Array.isArray(p?.devices)) devices.push(...p.devices);
+      if (Array.isArray(p?.notes)) notes.push(...p.notes);
+      if (Array.isArray(p?.systems)) systems.push(...p.systems);
+      sheetNo = sheetNo || p?.sheetNo || '';
+      sheetTitle = sheetTitle || p?.sheetTitle || '';
+      floor = floor || p?.floor || '';
+      if (totalPoints == null && Number(p?.totalPoints) > 0) totalPoints = Number(p.totalPoints);
+    }
+  }
+
+  const usageTotal = usages.reduce((s, u) => s + (Number(u?.total_tokens) || 0), 0) || null;
+
+  // 有设备行 → 按清单返回（与 Excel 清单结构一致）
+  if (listItems.length) {
+    const items = visionListToItems({ items: listItems }, (name, mdl) => caseCategory('', '', `${name} ${mdl}`));
+    const check = verifyVisionItems(items, { uncertain });
+    const missingPrice = items.filter((it) => !(Number(it.deviceUnit) > 0)).length;
+    const missingModel = items.filter((it) => !String(it.model || '').trim()).length;
+    const missingQty = items.filter((it) => !(Number(it.qty) > 0)).length;
+    const byCategory = {};
+    for (const it of items) byCategory[it.category] = (byCategory[it.category] || 0) + 1;
+    const warnings = [`扫描版 PDF 已逐页读图识别（${limit}/${pageCount} 页，${model}）`];
+    if (limit < pageCount) warnings.push(`只读了前 ${limit} 页，共 ${pageCount} 页`);
+    if (missingPrice) warnings.push(`${missingPrice} 条没有读到单价`);
+    if (missingModel) warnings.push(`${missingModel} 条没有读到型号`);
+    if (check.unverified) warnings.push(`${check.unverified} 条型号未在产品库找到，请核对`);
+    if (check.amountMismatch) warnings.push(`${check.amountMismatch} 条「数量×单价」与合价不一致`);
+    if (uncertain.length) warnings.push(`模型标注不确定：${uncertain.slice(0, 6).join('、')}`);
+    return {
+      status: 'ok',
+      type: 'list',
+      pageCount, chars: 0,
+      pages: [],
+      columns: {
+        name: columns?.name || '设备名称',
+        model: columns?.model || '规格型号',
+        qty: columns?.qty || '数量',
+        price: columns?.price || '单价',
+      },
+      items,
+      summary: {
+        rowCount: items.length,
+        missingPrice, missingModel, missingQty, derivedPriceCount: 0,
+        byCategory,
+        totalAmount: items.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.deviceUnit) || 0), 0),
+        scanned: true, source: 'vision', model, confidence,
+        pagesRead: limit, pageCount,
+        unverifiedModel: check.unverified, amountMismatch: check.amountMismatch,
+        uncertain,
+        totalTokens: usageTotal,
+      },
+      warning: warnings.join('；'),
+    };
+  }
+
+  // 没有设备行 → 按图纸返回
+  const deviceLines = devices.map((d) => `${d?.category || '设备'} ×${d?.qty ?? '?'}`);
+  const summaryBase = summarizeDrawingTexts([...texts, ...deviceLines, ...notes], [], []);
+  return {
+    status: 'ok',
+    pageCount, chars: 0,
+    pages: [],
+    texts,
+    summary: {
+      ...summaryBase,
+      pageCount, chars: 0, scanned: true,
+      sheetNo, sheetTitle, floor,
+      systems: [...new Set(systems)],
+      devices, notes, totalPoints,
+      pagesRead: limit,
+      source: 'vision', model, confidence, uncertain, totalTokens: usageTotal,
+    },
+    warning: [
+      `扫描版 PDF 已逐页读图识别（${limit}/${pageCount} 页，${model}）`,
+      sheetNo ? `图号 ${sheetNo}` : '',
+      systems.length ? `涉及系统 ${[...new Set(systems)].join('、')}` : '',
+      devices.length ? `图上设备 ${devices.length} 类` : '',
+      uncertain.length ? `不确定：${uncertain.slice(0, 5).join('、')}` : '',
+    ].filter(Boolean).join('；'),
+  };
+}
+
 async function analyzePdfFile(file) {
   const { getDocument, base } = await loadPdfjs();
   const data = new Uint8Array(await readFile(file));
@@ -1430,6 +1752,7 @@ async function analyzePdfFile(file) {
   const maxPages = Math.min(pageCount, 80);
   const pages = [];
   let chars = 0;
+  let scannedResult = null;
   try {
     for (let i = 1; i <= maxPages; i++) {
       const page = await doc.getPage(i);
@@ -1437,10 +1760,25 @@ async function analyzePdfFile(file) {
       const line = content.items.map((it) => it.str || '').join(' ').replace(/\s+/g, ' ').trim();
       if (line) { pages.push({ page: i, text: line }); chars += line.length; }
     }
+    // 无文字层判定：整份文档有效文字极少 → 视为扫描件，改用视觉模型逐页读
+    if (chars < 80 && pageCount > 0 && existsSync(keyFile)) {
+      try {
+        scannedResult = await analyzeScannedPdfByVision(doc, pageCount);
+      } catch (visionError) {
+        scannedResult = {
+          status: 'failed',
+          pageCount, chars,
+          pages: [], texts: [],
+          summary: { pageCount, chars: 0, scanned: true, visionError: String(visionError.message || visionError).slice(0, 300) },
+          warning: `该 PDF 没有文字层（扫描件），读图识别也失败了：${String(visionError.message || visionError).slice(0, 200)}。可把页面导出为图片后重试。`,
+        };
+      }
+    }
   } finally { try { await doc.destroy(); } catch {} }
 
+  if (scannedResult) return scannedResult;
+
   const allText = pages.map((p) => p.text).join('\n');
-  // 无文字层判定：整份文档有效文字极少 → 视为扫描件
   const scanned = chars < 80;
   if (scanned) {
     return {
@@ -1448,7 +1786,7 @@ async function analyzePdfFile(file) {
       pageCount, chars,
       warning: ocrStatus().enabled
         ? '该 PDF 未提取到文字层（扫描件）。请把页面截图或导出为图片（jpg/png）后上传，程序会走 OCR 识别。'
-        : '该 PDF 未提取到文字层（可能是扫描件或纯图像图纸）。可改用文字版 PDF；或在「AI 设置」配置百度 OCR 后，把页面导出为图片上传。',
+        : '该 PDF 未提取到文字层（可能是扫描件或纯图像图纸）。请先在「AI 设置」配置 DeepSeek 密钥（视觉识别需要），或把页面导出为图片上传。',
       pages: [], texts: [], summary: { pageCount, chars: 0, scanned: true },
     };
   }
@@ -1652,15 +1990,28 @@ function attachmentsContext(records = []) {
       const s = r.summary || {};
       const info = [
         s.pageCount ? `页数 ${s.pageCount}` : '',
+        s.floor ? `楼层 ${s.floor}` : '',
         s.floors?.length ? `楼层 ${s.floors.join('、')}` : '',
         s.buildings?.length ? `楼栋 ${s.buildings.join('、')}` : '',
         s.systems?.length ? `涉及系统 ${s.systems.join('、')}` : '',
+        s.totalPoints ? `总点位 ${s.totalPoints}` : '',
         s.quantities?.length ? `图上数量标注 ${s.quantities.slice(0, 12).join('、')}` : '',
         s.sheetNo ? `图号 ${s.sheetNo}` : '',
+        s.sheetTitle ? `图名 ${s.sheetTitle}` : '',
         s.layers?.length ? `图层 ${s.layers.slice(0, 15).join('、')}` : '',
       ].filter(Boolean).join('；');
+      // 视觉模型识别出的设备与数量（比 OCR 纯文字更有价值，必须传给报价 AI）
+      const devs = Array.isArray(s.devices) && s.devices.length
+        ? `\n图上设备与数量：\n${s.devices.slice(0, 40).map((d, i) => `${i + 1}. ${d?.category || '设备'} ×${d?.qty ?? '?'}${d?.basis ? `（依据：${d.basis}）` : ''}`).join('\n')}`
+        : '';
+      const noteLines = Array.isArray(s.notes) && s.notes.length
+        ? `\n图面说明：\n${s.notes.slice(0, 12).map((n) => `- ${n}`).join('\n')}`
+        : '';
+      const uncertainLines = Array.isArray(s.uncertain) && s.uncertain.length
+        ? `\n识别不确定项（务必向甲方确认）：${s.uncertain.slice(0, 10).join('、')}`
+        : '';
       const sample = (r.texts || r.pages?.map((p) => p.text) || []).slice(0, 60).join('\n').slice(0, 4000);
-      parts.push(`【图纸：${r.name}】${info}${sample ? `\n图面文字摘要：\n${sample}` : ''}`);
+      parts.push(`【图纸：${r.name}】${info}${devs}${noteLines}${uncertainLines}${sample ? `\n图面文字摘要：\n${sample}` : ''}`);
     }
     if (r.status === 'need-ocr' || r.status === 'need-converter' || r.status === 'failed') {
       parts.push(`【附件未能解析：${r.name}】${r.warning || ''}`);

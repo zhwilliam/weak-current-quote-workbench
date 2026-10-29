@@ -7,3 +7,4 @@ ui-redesign-preview.png
 *.exe
 *.blockmap
 
+.tmp/

@@ -543,8 +543,11 @@ function attachMetaText(a) {
   if (a.status === 'need-converter' || a.status === 'need-ocr') return `<span class="warn">${escapeHtml(a.warning || '未能解析')}</span>`;
   const parts = [];
   if (s.pageCount) parts.push(`${s.pageCount} 页`);
+  if (s.floor) parts.push(s.floor);
   if (s.floors?.length) parts.push(`${s.floors.slice(0, 3).join('/')}${s.floors.length > 3 ? '…' : ''}`);
   if (s.systems?.length) parts.push(s.systems.slice(0, 4).join('/'));
+  if (s.devices?.length) parts.push(`${s.devices.length} 类设备`);
+  if (Number(s.totalPoints) > 0) parts.push(`<b>${s.totalPoints}</b> 点位`);
   if (s.layers?.length) parts.push(`${s.layers.length} 个图层`);
   return parts.join(' · ') || escapeHtml(a.warning || '已读取');
 }
@@ -626,6 +629,13 @@ function openAttachDetail(id) {
       ['缺单价', `${s.missingPrice || 0} 条`],
       ['缺型号', `${s.missingModel || 0} 条`],
     ];
+    // 读图识别时额外给出可信度与二次校验结果
+    if (s.source === 'vision') {
+      kv.push(['识别方式', s.confidence ? `读图识别（置信度 ${s.confidence}）` : '读图识别']);
+      if (s.pagesRead) kv.push(['已读页数', `${s.pagesRead}/${s.pageCount || s.pagesRead} 页`]);
+      kv.push(['型号校验', Number(s.unverifiedModel) > 0 ? `${s.unverifiedModel} 条未在产品库找到` : '全部命中产品库']);
+      kv.push(['金额校验', Number(s.amountMismatch) > 0 ? `${s.amountMismatch} 条「数量×单价」不符` : '通过']);
+    }
     blocks.push(`<div class="attach-sec"><h4>列识别与核对</h4><div class="attach-kv">${
       kv.map(([k, v]) => `<div>${escapeHtml(k)}<b>${escapeHtml(String(v))}</b></div>`).join('')
     }</div></div>`);
@@ -642,7 +652,7 @@ function openAttachDetail(id) {
         items.slice(0, 60).map((it, i) => `<tr>
           <td>${i + 1}</td>
           <td>${escapeHtml(it.name || '')}</td>
-          <td>${escapeHtml(it.model || '-')}</td>
+          <td>${escapeHtml(it.model || '-')}${String(it.model || '').length >= 4 && it.modelVerified === false ? ' <span class="attach-flag">未收录</span>' : ''}</td>
           <td>${it.qty || 0} ${escapeHtml(it.unit || '')}</td>
           <td>${Number(it.deviceUnit) > 0 ? `¥${Number(it.deviceUnit).toLocaleString()}${it.priceSource ? '（反算）' : ''}` : '<span class="bad">缺</span>'}</td>
           <td>${escapeHtml(it.category || '')}</td>
@@ -653,15 +663,38 @@ function openAttachDetail(id) {
     const kv = [
       ['页数', s.pageCount ? `${s.pageCount} 页` : '—'],
       ['提取字符', s.chars ? s.chars.toLocaleString() : '—'],
-      ['楼层', s.floors?.length ? s.floors.join('、') : '未识别'],
+      ['楼层', s.floor || (s.floors?.length ? s.floors.join('、') : '未识别')],
       ['楼栋', s.buildings?.length ? s.buildings.join('、') : '未识别'],
       ['图号', s.sheetNo || '—'],
+      ['图名', s.sheetTitle || '—'],
       ['文字数', String(s.textCount ?? s.texts?.length ?? '—')],
     ];
+    if (s.source === 'vision') {
+      kv.push(['识别方式', s.confidence ? `读图识别（置信度 ${s.confidence}）` : '读图识别']);
+      if (s.pagesRead) kv.push(['已读页数', `${s.pagesRead}/${s.pageCount || s.pagesRead} 页`]);
+      if (Number(s.totalPoints) > 0) kv.push(['总点位', `${s.totalPoints} 个`]);
+    }
     blocks.push(`<div class="attach-sec"><h4>图纸信息</h4><div class="attach-kv">${
       kv.map(([k, v]) => `<div>${escapeHtml(k)}<b>${escapeHtml(String(v))}</b></div>`).join('')
     }</div></div>`);
     if (s.systems?.length) blocks.push(`<div class="attach-sec"><h4>涉及系统</h4><div class="attach-tagline">${s.systems.map((x) => `<span>${escapeHtml(x)}</span>`).join('')}</div></div>`);
+    // 读图识别出的设备与数量 —— 这是图纸最有价值的部分
+    if (s.devices?.length) {
+      blocks.push(`<div class="attach-sec"><h4>图上设备与数量（${s.devices.length} 类）</h4>
+        <div class="table-wrap"><table><thead><tr><th>设备</th><th>数量</th><th>识别依据</th></tr></thead><tbody>${
+        s.devices.map((dv) => `<tr>
+          <td>${escapeHtml(dv?.category || '')}</td>
+          <td>${dv?.qty ?? '?'}</td>
+          <td style="font-size:10px;color:var(--muted)">${escapeHtml(dv?.basis || '')}</td>
+        </tr>`).join('')
+      }</tbody></table></div></div>`);
+    }
+    if (s.notes?.length) {
+      blocks.push(`<div class="attach-sec"><h4>图面说明</h4><div class="attach-textbox">${s.notes.map((n) => `· ${escapeHtml(n)}`).join('<br>')}</div></div>`);
+    }
+    if (s.uncertain?.length) {
+      blocks.push(`<div class="attach-sec"><h4>识别不确定项（需向甲方确认）</h4><div class="attach-textbox">${s.uncertain.map((n) => `· ${escapeHtml(n)}`).join('<br>')}</div></div>`);
+    }
     if (s.layers?.length) blocks.push(`<div class="attach-sec"><h4>图层（${s.layers.length}）</h4><div class="attach-tagline">${s.layers.slice(0, 40).map((x) => `<span>${escapeHtml(x)}</span>`).join('')}</div></div>`);
     if (s.quantities?.length) blocks.push(`<div class="attach-sec"><h4>图上数量标注</h4><div class="attach-tagline">${s.quantities.slice(0, 20).map((x) => `<span>${escapeHtml(x)}</span>`).join('')}</div></div>`);
     const text = (a.texts || a.pages?.map((p) => p.text) || []).join('\n');
