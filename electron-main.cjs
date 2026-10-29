@@ -4,7 +4,8 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const installRoot = app.isPackaged ? path.dirname(process.execPath) : __dirname;
-const workRoot = app.isPackaged ? path.join(installRoot, '工作数据') : path.join(__dirname, '.desktop-data');
+const legacyInstallWorkRoot = path.join(installRoot, '工作数据');
+const workRoot = app.isPackaged ? path.join(path.dirname(installRoot), '弱电报价工作台数据') : path.join(__dirname, '.desktop-data');
 const businessDataRoot = path.join(workRoot, '业务数据');
 const programConfigRoot = path.join(workRoot, '程序配置');
 const legacyUserRoot = path.join(process.env.APPDATA || app.getPath('appData'), 'weak-current-quote-workbench');
@@ -16,6 +17,9 @@ function copyIfPresent(source, destination) {
 }
 
 if (app.isPackaged) {
+  if (fs.existsSync(legacyInstallWorkRoot) && !fs.existsSync(workRoot)) {
+    fs.cpSync(legacyInstallWorkRoot, workRoot, { recursive: true, force: false, errorOnExist: false });
+  }
   fs.mkdirSync(workRoot, { recursive: true });
   for (const name of ['Local Storage', 'Session Storage', 'IndexedDB', 'Preferences', 'Network']) {
     copyIfPresent(path.join(legacyUserRoot, name), path.join(programConfigRoot, name));
@@ -65,24 +69,51 @@ function installBundledKnowledge() {
     const localPath = path.join(destinationKnowledge, doc.kind || 'reference', path.basename(doc.path || doc.name || ''));
     if (fs.existsSync(localPath)) doc.path = localPath;
   }
+  // 种子数据合并必须按【路径】判重，不能按 id：
+  // 种子记录的 id 是旧算法产物，而服务端 indexOne 用 sha1(path:kind) 生成新 id；
+  // 只要索引被重建过一次（reindex），同一条资料就会因 id 不同被并存一份，实测 30 → 48。
+  const existingByPath = new Map((existingIndex.documents || []).map(doc => [String(doc.path || '').toLowerCase(), doc]));
   for (const seedDoc of seedIndex.documents || []) {
     const relative = String(seedDoc.path || '').split(/[\\/]+/).filter(Boolean);
     const absolutePath = path.join(businessDataRoot, ...relative);
+    if (existingByPath.has(absolutePath.toLowerCase())) continue; // 本地已有同一文件，以本地索引为准
     documents.set(seedDoc.id, { ...seedDoc, path: absolutePath, bundled: true });
   }
-  writeJson(indexPath, { documents: [...documents.values()], updatedAt: Date.now() });
+  // 按路径兜底去重：同一文件只留一条，优先保留服务端真实索引（非 bundled）的记录
+  const deduped = new Map();
+  for (const doc of documents.values()) {
+    const key = String(doc.path || '').toLowerCase();
+    const prev = deduped.get(key);
+    if (!prev) { deduped.set(key, doc); continue; }
+    const prevLocal = prev.bundled ? 0 : 1;
+    const curLocal = doc.bundled ? 0 : 1;
+    if (curLocal > prevLocal || (curLocal === prevLocal && (doc.indexedAt || 0) > (prev.indexedAt || 0))) deduped.set(key, doc);
+  }
+  writeJson(indexPath, { documents: [...deduped.values()], updatedAt: Date.now() });
 
   const catalogPath = path.join(businessDataRoot, 'product-catalog.json');
   const existingCatalog = readJson(catalogPath, { products: [], sources: [] });
   const seedCatalog = readJson(path.join(seedRoot, 'product-catalog.json'), { products: [], sources: [] });
-  const products = new Map((seedCatalog.products || []).map(product => [product.id || String(product.name).toLowerCase(), product]));
-  for (const product of existingCatalog.products || []) products.set(product.id || String(product.name).toLowerCase(), product);
+  // 产品合并必须按【产品名】判重，不能按 id：
+  // id 是 sha1(型号) 的产物，抽取规则一改（例如型号列识别更准），同一台设备就会换个 name、
+  // 换个 id，种子里的旧条目便与本地新条目并存——实测重启后 3346 → 3373，还混出「设备清单」这种非法分类。
+  const productKeyOf = (p) => String(p?.name || '').normalize('NFKC').replace(/ /g, ' ').trim().toLowerCase().replace(/\s+/g, '') || String(p?.id || '');
+  // 分类规则升级（种子版本 > 本地版本）时，本地产品库里缓存的全是旧分类；
+  // 按名称合并是「本地覆盖种子」，装了新版也还是旧分类——实测安装 1.0.15 后仍是 9 类。
+  // 处理：有本地库且版本落后 → 清空 products，交给服务端启动时按新规则重建。
+  const seedRuleVer = Number(seedCatalog.categoryRuleVersion) || 0;
+  const localRuleVer = Number(existingCatalog.categoryRuleVersion) || 0;
+  const hasLocal = (existingCatalog.products || []).length > 0;
+  const staleCategories = hasLocal && localRuleVer < seedRuleVer;
+  const products = new Map((seedCatalog.products || []).map(product => [productKeyOf(product), product]));
+  for (const product of existingCatalog.products || []) products.set(productKeyOf(product), product);
   writeJson(catalogPath, {
     ...seedCatalog,
     ...existingCatalog,
-    products: [...products.values()],
+    products: staleCategories ? [] : [...products.values()],
+    categoryRuleVersion: staleCategories ? 0 : Math.max(seedRuleVer, localRuleVer),
     sources: [...new Set([...(seedCatalog.sources || []), ...(existingCatalog.sources || [])])],
-    uniqueCount: products.size,
+    uniqueCount: staleCategories ? 0 : products.size,
     updatedAt: Date.now()
   });
 
@@ -90,7 +121,7 @@ function installBundledKnowledge() {
   const config = readJson(configPath, {});
   const seedConfig = readJson(path.join(seedRoot, 'config.json'), {});
   const configuredPath = String(config.knowledgePath || '');
-  const migratedFromLegacy = configuredPath.toLowerCase().startsWith(legacyUserRoot.toLowerCase());
+  const migratedFromLegacy = configuredPath.toLowerCase().startsWith(legacyUserRoot.toLowerCase()) || configuredPath.toLowerCase().startsWith(legacyInstallWorkRoot.toLowerCase());
   writeJson(configPath, {
     model: config.model || seedConfig.model || 'deepseek-flash',
     knowledgePath: !configuredPath || migratedFromLegacy ? destinationKnowledge : configuredPath,

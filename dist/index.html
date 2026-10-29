@@ -43,6 +43,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M8 7h8"/><path d="M8 11h6"/></svg>
           知识库
         </button>
+        <button class="nav-item" data-view="solution">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>
+          方案书
+        </button>
         <button class="nav-item" data-view="archive">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9"/><path d="M10 13h4"/></svg>
           项目归档
@@ -107,6 +111,18 @@
           </div>
           <div class="requirement-box">
             <textarea id="requirementInput" placeholder="例如：办公楼需要安装12个400万海康威视监控，全部使用室内半球。还有11个AP，使用千兆WiFi6的那种，你帮我配一下清单…"></textarea>
+            <div class="attach-zone" id="attachZone">
+              <div class="attach-head">
+                <button type="button" class="attach-add" id="attachAdd">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+                  添加清单 / 图纸
+                </button>
+                <span class="attach-hint" id="attachHint">Excel 清单 · PDF 图纸 · CAD(.dwg/.dxf)　拖拽到此处也可上传</span>
+                <button type="button" class="attach-clear hidden" id="attachClear">清空</button>
+              </div>
+              <div class="attach-list" id="attachList"></div>
+            </div>
+            <input type="file" id="attachInput" multiple accept=".xlsx,.xls,.csv,.pdf,.dwg,.dxf" hidden>
             <div class="requirement-footer">
               <div class="hero-tools">
                 <button type="button" id="heroKnowledge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m21.4 11.6-8.9 8.9a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.6-8.6"/></svg>添加资料</button>
@@ -223,6 +239,58 @@
         <div id="archiveGrid" class="archive-grid"></div>
       </div>
 
+      <div class="view-panel hidden no-print" id="solutionView">
+        <section class="section-header">
+          <div><span class="eyebrow">AI 方案书</span><h2>技术方案书</h2><p>以知识库里的历史方案书为体例范本、历史报价案例为选型依据生成，可直接导出 Word。</p></div>
+          <button class="btn dark" id="solutionRegenerate">↻ 重新生成</button>
+        </section>
+
+        <div class="solution-layout">
+          <section class="card solution-form">
+            <div class="card-heading"><div><span class="step-badge">01</span><div><h3>项目条件</h3><p>填写越具体，方案越贴合现场</p></div></div></div>
+            <div class="solution-fields">
+              <label class="full-label compact">项目名称<input id="solProjectName" type="text" placeholder="如：金景豪园视频监控系统升级改造项目"></label>
+              <div class="full-label compact">项目类型<small>可多选：一个项目同时包含多个子系统时，勾选后能匹配到覆盖这些子系统的综合案例</small>
+                <div class="system-picker" id="solProjectType">
+                  <label class="sys-chip"><input type="checkbox" value="视频监控" checked><span>视频监控</span></label>
+                  <label class="sys-chip"><input type="checkbox" value="门禁系统"><span>门禁系统</span></label>
+                  <label class="sys-chip"><input type="checkbox" value="网络系统"><span>网络系统</span></label>
+                  <label class="sys-chip"><input type="checkbox" value="无线WIFI"><span>无线WIFI</span></label>
+                  <label class="sys-chip"><input type="checkbox" value="可视对讲"><span>可视对讲</span></label>
+                  <label class="sys-chip"><input type="checkbox" value="停车系统"><span>停车系统</span></label>
+                  <label class="sys-chip"><input type="checkbox" value="综合布线"><span>综合布线</span></label>
+                  <label class="sys-chip"><input type="checkbox" value="公共广播"><span>公共广播</span></label>
+                  <label class="sys-chip"><input type="checkbox" value="LED显示"><span>LED显示</span></label>
+                  <label class="sys-chip"><input type="checkbox" value="机房UPS"><span>机房UPS</span></label>
+                  <label class="sys-chip"><input type="checkbox" value="智能照明"><span>智能照明</span></label>
+                  <label class="sys-chip"><input type="checkbox" value="消防联动"><span>消防联动</span></label>
+                </div>
+              </div>
+              <label class="full-label compact">点位 / 规模<input id="solPoints" type="text" placeholder="如：49 路（含 20 个高空点位）"></label>
+              <label class="full-label compact">客户核心诉求
+                <textarea id="solRequirement" rows="6" placeholder="如：原有模拟监控老化，需升级为全数字高清；夜间可辨识人脸与车牌；录像保存 30 天；中心机房统一管理；支持手机远程查看。"></textarea>
+              </label>
+            </div>
+            <button class="btn primary block" id="solutionGenerate">生成方案书</button>
+            <div id="solutionStatus" class="solution-status hidden"></div>
+          </section>
+
+          <section class="card solution-preview">
+            <div class="card-heading">
+              <div><span class="step-badge">02</span><div><h3>方案正文</h3><p id="solutionMeta">尚未生成</p></div></div>
+              <div class="solution-actions">
+                <button class="btn ghost" id="solutionEditToggle">编辑正文</button>
+                <button class="btn primary" id="solutionExport">导出 Word</button>
+              </div>
+            </div>
+            <div id="solutionDoc" class="solution-doc">
+              <p class="solution-empty">左侧填写项目条件后点击「生成方案书」。生成约需 2–4 分钟，会分章撰写并逐章校验完整性。</p>
+            </div>
+            <textarea id="solutionEditor" class="solution-editor hidden" spellcheck="false"></textarea>
+          </section>
+        </div>
+      </div>
+
       <div class="view-panel hidden no-print" id="knowledgeView">
         <section class="section-header">
           <div><span class="eyebrow">本地资料积累</span><h2>报价知识库</h2><p>读取你明确导入或指定的文件夹，为AI报价提供历史案例、设备型号和价格依据。</p></div>
@@ -231,7 +299,7 @@
         <div class="knowledge-stats">
           <article><span>历史报价案例</span><strong id="caseCount">0</strong><small>用于学习字段、条款和版式</small></article>
           <article><span>设备价格资料</span><strong id="priceCount">0</strong><small>用于匹配型号和成本价</small></article>
-          <article><span>其他参考资料</span><strong id="referenceCount">0</strong><small>用于补充项目经验</small></article>
+          <article><span>方案书范本</span><strong id="solutionCount">0</strong><small>提供章节体例与行文口径</small></article>
           <article><span>已提取文本</span><strong id="knowledgeChars">0</strong><small>officecli 本地解析</small></article>
         </div>
         <div class="knowledge-grid">
@@ -253,6 +321,7 @@
         <section class="card knowledge-files-card">
           <div class="card-heading table-heading"><div><span class="step-badge">03</span><div><h3>已索引资料</h3><p>AI只会引用这里显示的本地资料</p></div></div><button class="btn mini primary" id="analyzeFormat">让AI分析报价格式</button></div>
           <div id="formatProfile" class="format-profile hidden"></div>
+          <div id="knowledgeSystemFilter" class="system-filter" data-empty="按子系统筛选资料（可多选）"></div>
           <div id="knowledgeFiles" class="knowledge-files"></div>
         </section>
       </div>
@@ -266,6 +335,16 @@
               <label>DeepSeek API Key<div class="secret-row"><input id="deepseekKey" type="password" autocomplete="off" placeholder="sk-••••••••••••••••"><button id="toggleKey" class="btn ghost" type="button">显示</button></div><small>留空保存不会覆盖已经配置的密钥。</small></label>
               <label>模型<select id="deepseekModel"><option value="deepseek-flash">deepseek-flash（快速，推荐）</option><option value="deepseek-v4-pro">deepseek-v4-pro（复杂推理）</option></select></label>
               <div class="settings-actions"><button class="btn primary" id="saveAiSettings">保存设置</button><button class="btn dark" id="testAi">测试连接</button><button class="btn ghost" id="clearAiKey">清除本机密钥</button></div>
+            </div>
+          </section>
+          <section class="card knowledge-control">
+            <div class="card-heading"><div><span class="step-badge">02</span><div><h3>扫描件 OCR（可选）</h3><p>识别图片型图纸或扫描版 PDF 的文字</p></div></div></div>
+            <div class="knowledge-body">
+              <div class="local-note" id="ocrState" style="margin-bottom:10px">正在读取 OCR 配置…</div>
+              <label>百度智能云 API Key<div class="secret-row"><input id="ocrApiKey" type="password" autocomplete="off" placeholder="留空则不修改"><button id="toggleOcrKey" class="btn ghost" type="button">显示</button></div></label>
+              <label>Secret Key<div class="secret-row"><input id="ocrSecretKey" type="password" autocomplete="off" placeholder="留空则不修改"></div></label>
+              <div class="settings-actions"><button class="btn primary" id="saveOcr">保存 OCR 设置</button><button class="btn ghost" id="clearOcr">清除 OCR 密钥</button></div>
+              <small style="display:block;margin-top:8px;color:var(--muted);font-size:11px;line-height:1.7">密钥用 Windows DPAPI 加密，仅当前 Windows 账户可解密。仅在识别图片时才会把图片发送到百度。</small>
             </div>
           </section>
           <aside class="card security-card">
@@ -288,6 +367,11 @@
     <div class="category-tabs" id="categoryTabs"></div>
     <div class="library-list" id="libraryList"></div>
   </aside>
+
+  <dialog id="attachDialog" class="preview-dialog attach-dialog">
+    <div class="dialog-head"><div><span class="eyebrow">附件解析核对单</span><h2 id="attachDialogTitle">附件</h2></div><button id="closeAttachDialog" aria-label="关闭">×</button></div>
+    <div id="attachDialogBody" class="attach-dialog-body"></div>
+  </dialog>
 
   <dialog id="previewDialog" class="preview-dialog">
     <div class="dialog-head"><div><span class="eyebrow">报价预览</span><h2>正式报价单</h2></div><button id="closePreview" aria-label="关闭">×</button></div>

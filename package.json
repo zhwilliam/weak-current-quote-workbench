@@ -1,6 +1,6 @@
 {
   "name": "weak-current-quote-workbench",
-  "version": "1.0.1",
+  "version": "1.0.17",
   "description": "本地运行的弱电工程智能报价工作台",
   "private": true,
   "main": "electron-main.cjs",
@@ -12,7 +12,8 @@
     "test:ui": "python tests/ui_smoke.py"
   },
   "dependencies": {
-    "@officecli/officecli": "1.0.159"
+    "@officecli/officecli": "1.0.159",
+    "pdfjs-dist": "^4.10.38"
   },
   "devDependencies": {
     "electron": "45.1.0",
@@ -33,7 +34,8 @@
       "server.mjs",
       "electron-main.cjs",
       "preload.cjs",
-      "package.json"
+      "package.json",
+      "attachments.mjs"
     ],
     "extraResources": [
       {
@@ -43,6 +45,10 @@
       {
         "from": "seed-data",
         "to": "seed-data"
+      },
+      {
+        "from": "vendor/pdfjs",
+        "to": "vendor/pdfjs"
       }
     ],
     "afterPack": "scripts/after-pack.cjs",
@@ -52,7 +58,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "WeakCurrentQuoteWorkbench-${version}-Setup.${ext}"
