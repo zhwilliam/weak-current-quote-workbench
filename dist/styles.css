@@ -650,6 +650,7 @@ h1,h2,h3,h4,p{margin:0}
 }
 .paper .paper-company{text-align:center;font-weight:700;font-size:17px;color:#0B1F44;margin-top:2px}
 .paper .paper-contact{text-align:center;font-size:11px;color:#64748b;margin:4px 0 12px}
+.paper .paper-corp{text-align:left;font-size:11px;color:#0B1F44;margin:6px 0 12px}
 .paper-meta{width:100%;border-collapse:collapse;margin-bottom:12px}
 .paper-meta td{border:1px solid #6B7A8C;padding:6px 8px;font-size:11px}
 .paper-meta td.label{background:#DCE8F8;font-weight:700;color:#0B1F44;width:12%;text-align:center}
