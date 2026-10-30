@@ -177,6 +177,7 @@
                 <div class="table-actions">
                   <button class="btn mini ghost" id="addBlankRow">＋ 空白行</button>
                   <button class="btn mini dark" id="openLibrary">从资料库添加</button>
+                  <button class="btn mini ghost" id="saveToLibrary" title="把手动新增的设备、改过的成本价写入产品库，以后可直接选用">保存入库</button>
                   <button class="btn mini ghost" id="clearItems">清空明细</button>
                 </div>
               </div>
@@ -378,6 +379,12 @@
     <div class="dialog-head"><div><span class="eyebrow">报价预览</span><h2>正式报价单</h2></div><button id="closePreview" aria-label="关闭">×</button></div>
     <div id="dialogPreview" class="paper-preview"></div>
     <div class="dialog-actions"><button class="btn ghost" id="dialogPrint">打印 / PDF</button><button class="btn primary" id="dialogExcel">导出 Excel</button></div>
+  </dialog>
+
+  <dialog id="saveDialog" class="preview-dialog save-dialog">
+    <div class="dialog-head"><div><span class="eyebrow">保存到产品库</span><h2>确认要入库的明细</h2></div><button id="closeSaveDialog" aria-label="关闭">×</button></div>
+    <div id="saveDialogBody" class="save-dialog-body"></div>
+    <div class="dialog-actions"><button class="btn ghost" id="cancelSaveDialog">取消</button><button class="btn primary" id="confirmSaveDialog">确认入库</button></div>
   </dialog>
 
   <dialog id="aiDialog" class="preview-dialog ai-dialog">

@@ -249,8 +249,8 @@ function renderLibrary(target='#libraryList',query=''){
   const shown=data.slice(0,target==='#libraryPageGrid'?120:160),hint=data.length>shown.length?`<div class="catalog-hint">共找到 ${data.length} 项，当前显示前 ${shown.length} 项，请输入型号或关键词缩小范围。</div>`:'';
   if(!data.length){$(target).innerHTML=`<div class="empty-state">${q?`没有找到“${escapeHtml(query.trim())}”。当前已加载 ${catalogMeta.count} 个厂家产品，请尝试输入完整或部分型号（如 EAP、RG-ES）。`:'当前分类没有产品。'}</div>`;return;}
   const state=x=>{const row=project.items.find(p=>p.productId===x.id||(!p.productId&&p.name===x.name&&p.spec===x.spec&&p.unit===x.unit));return row?(Number(row.qty)||0):0};
-  const root=$(target); if(target==='#libraryPageGrid')root.innerHTML=hint+shown.map(x=>{const qty=state(x);return `<article class="product-card"><div class="product-top"><div class="product-icon">${x.category.slice(0,1)}</div><span class="category-mini">${escapeHtml(x.category)}</span></div><div><h3>${escapeHtml(x.name)}</h3><p>${escapeHtml(x.spec)} · ${escapeHtml(x.unit)}${x.source?`<br><span class="vendor-source">厂家表：${escapeHtml(x.source)}</span>`:''}</p></div><div class="product-price">${x.priceMissing?'待询价':money(x.price)}</div><button class="btn mini primary ${qty?'added':''}" data-add="${x.id}">${qty?`✓ 已加入 · ${qty}`:'加入报价'}</button></article>`}).join('');
-  else root.innerHTML=hint+shown.map(x=>{const qty=state(x);return `<article class="library-item"><div><h4>${escapeHtml(x.name)}</h4><p>${escapeHtml(x.category)} · ${escapeHtml(x.spec)} · ${escapeHtml(x.unit)}${x.source?`<br>厂家表：${escapeHtml(x.source)}`:''}</p></div><div><strong>${x.priceMissing?'待询价':money(x.price)}</strong><button class="${qty?'added':''}" data-add="${x.id}">${qty?`✓ 已加入 · ${qty}`:'＋ 添加'}</button></div></article>`}).join('');
+  const root=$(target); if(target==='#libraryPageGrid')root.innerHTML=hint+shown.map(x=>{const qty=state(x);return `<article class="product-card"><div class="product-top"><div class="product-icon">${x.category.slice(0,1)}</div><span class="category-mini">${escapeHtml(x.category)}</span></div><div><h3>${escapeHtml(x.name)}${x.origin==='user'?'<span class="product-flag user">自建</span>':''}${x.costOverridden?'<span class="product-flag cost" title="成本价已按你填写的值覆盖">成本已改</span>':''}</h3><p>${escapeHtml(x.spec)} · ${escapeHtml(x.unit)}${x.source?`<br><span class="vendor-source">${x.origin==='user'?'自建产品 · 来自报价清单':`厂家表：${escapeHtml(x.source)}`}</span>`:''}</p></div><div class="product-price">${x.priceMissing?'待询价':money(x.price)}</div><button class="btn mini primary ${qty?'added':''}" data-add="${x.id}">${qty?`✓ 已加入 · ${qty}`:'加入报价'}</button></article>`}).join('');
+  else root.innerHTML=hint+shown.map(x=>{const qty=state(x);return `<article class="library-item"><div><h4>${escapeHtml(x.name)}${x.origin==='user'?'<span class="product-flag user">自建</span>':''}${x.costOverridden?'<span class="product-flag cost">成本已改</span>':''}</h4><p>${escapeHtml(x.category)} · ${escapeHtml(x.spec)} · ${escapeHtml(x.unit)}${x.source?`<br>${x.origin==='user'?'自建产品 · 来自报价清单':`厂家表：${escapeHtml(x.source)}`}`:''}</p></div><div><strong>${x.priceMissing?'待询价':money(x.price)}</strong><button class="${qty?'added':''}" data-add="${x.id}">${qty?`✓ 已加入 · ${qty}`:'＋ 添加'}</button></div></article>`}).join('');
   $$('[data-add]',root).forEach(b=>b.onclick=()=>addFromLibrary(b.dataset.add));
 }
 function renderCategories(){
@@ -272,6 +272,127 @@ function addFromLibrary(id){
   if(!$('#libraryView').classList.contains('hidden'))renderLibrary('#libraryPageGrid',$('#librarySearchPage').value);
   toast(existing?`已增加数量：${x.name} × ${existing.qty}`:`已加入报价：${x.name}`,3500);
 }
+// ===== 保存入库：手动新增的设备 + 改过的成本价写进产品库 =====
+// 与后端的 productKey 保持一致：型号写法差异（全半角、空格、各种连字符）不应产生两条产品
+const productKeyOf = v => String(v||'').normalize('NFKC').replace(/ /g,' ').trim().toLowerCase().replace(/[‐‑‒–—]/g,'-').replace(/\s+/g,'');
+const SAVE_SKIP_NAME = /^(新增项目|新增设备|待确认项目|新项目|其他|项目)$/;
+const SAVE_NOISE = /合计|小计|总计|备注|说明|税金|运费|运输|吊装|培训|验收|不可预见|按实|另计|待定/;
+let saveCandidates = null;
+
+function collectSaveCandidates(){
+  const products = allProducts();
+  const byId = new Map(products.map(p=>[p.id,p]));
+  const byKey = new Map();
+  products.forEach(p=>{const k=productKeyOf(p.name);if(k&&!byKey.has(k))byKey.set(k,p)});
+  // 一行可能只写了设备名、型号在规格里，所以再按规格中的型号 token 兜底匹配
+  const locate = row => {
+    if (row.productId && byId.has(row.productId)) return byId.get(row.productId);
+    const k = productKeyOf(row.name);
+    if (k && byKey.has(k)) return byKey.get(k);
+    for (const t of (String(row.spec||'').match(/[A-Za-z][A-Za-z0-9._\/-]{3,}/g) || [])) {
+      const hit = byKey.get(productKeyOf(t));
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const added=[], updated=[], skipped=[];
+  project.items.forEach((row, index) => {
+    const name=String(row.name||'').trim(), spec=String(row.spec||'').trim();
+    const cost=Number(row.cost)||0, price=Number(row.price)||0;
+    const base={index,name,spec,unit:row.unit||'台',cost,price,category:row.category||''};
+    if (!name || name.length<2) { skipped.push({...base,reason:'名称为空'}); return; }
+    if (SAVE_SKIP_NAME.test(name)) { skipped.push({...base,reason:'仍是占位名，未填实际设备'}); return; }
+    // 已存在于产品库的产品规格里常有「说明/备注」等字样，先定位再过滤，避免被误判成合计行
+    const hit = locate(row);
+    if (hit) {
+      const current = Number(hit.cost)||0;
+      if (cost>0 && cost!==current) updated.push({...base, productId:hit.id, productName:hit.name, oldCost:current, newCost:cost});
+      else skipped.push({...base, productName:hit.name, reason:'成本价与产品库一致'});
+      return;
+    }
+    if (SAVE_NOISE.test(`${name} ${spec}`)) { skipped.push({...base,reason:'看起来是合计/说明行'}); return; }
+    if (cost<=0 && price<=0) { skipped.push({...base,reason:'成本价与报价单价都为空'}); return; }
+    added.push(base);
+  });
+  return { added, updated, skipped, byId };
+}
+
+function openSaveDialog(){
+  saveCandidates = collectSaveCandidates();
+  const { added, updated } = saveCandidates;
+  const confirm = $('#confirmSaveDialog');
+  if (!added.length && !updated.length) {
+    $('#saveDialogBody').innerHTML = `<div class="save-empty">没有需要入库的内容。
+      <p class="save-hint">清单里的设备都已经在产品库里，成本价也没有变化。<br>
+      手动新增的设备需要填好名称，并至少填成本价或报价单价，才会被收录。</p></div>`;
+    confirm.disabled = true;
+  } else { renderSaveDialog(); confirm.disabled = false; }
+  $('#saveDialog').showModal();
+}
+
+function renderSaveDialog(){
+  const { added, updated, skipped } = saveCandidates;
+  const parts = [];
+  if (added.length) parts.push(`<section class="save-sec"><h3>新增产品 <span class="save-count">${added.length}</span></h3>
+    <p class="save-desc">产品库里没有这些设备，保存后可以直接从资料库选用。</p>
+    <div class="table-wrap"><table class="quote-table save-table"><thead><tr><th style="width:34px"></th><th>设备名称</th><th>规格 / 型号</th><th style="width:52px">单位</th><th style="width:88px">成本价</th><th style="width:88px">报价单价</th><th style="width:96px">分类</th></tr></thead><tbody>
+    ${added.map((x,i)=>`<tr><td><input type="checkbox" data-pick="added:${i}" checked></td><td>${escapeHtml(x.name)}</td><td>${escapeHtml(x.spec||'—')}</td><td>${escapeHtml(x.unit)}</td><td class="num">${x.cost?money(x.cost):'—'}</td><td class="num">${x.price?money(x.price):'—'}</td><td><span class="category-mini">${escapeHtml(x.category||'自动判定')}</span></td></tr>`).join('')}
+    </tbody></table></div></section>`);
+  if (updated.length) parts.push(`<section class="save-sec"><h3>更新成本价 <span class="save-count warn">${updated.length}</span></h3>
+    <p class="save-desc">这些设备产品库里已有记录，成本价以你填写的为准；<strong>报价单价仍保留厂家价格表</strong>，不会被手填值覆盖。</p>
+    <div class="table-wrap"><table class="quote-table save-table"><thead><tr><th style="width:34px"></th><th>产品</th><th style="width:110px">原成本价</th><th style="width:110px">新成本价</th><th style="width:100px">变化</th></tr></thead><tbody>
+    ${updated.map((x,i)=>{const d=x.newCost-x.oldCost;return `<tr><td><input type="checkbox" data-pick="updated:${i}" checked></td><td>${escapeHtml(x.productName||x.name)}${x.productName&&x.productName!==x.name?`<br><span class="category-mini">清单行：${escapeHtml(x.name)}</span>`:''}</td><td class="num">${x.oldCost?money(x.oldCost):'—'}</td><td class="num strong">${money(x.newCost)}</td><td class="num ${d>0?'up':'down'}">${d>0?'+':''}${money(d)}</td></tr>`}).join('')}
+    </tbody></table></div></section>`);
+  if (skipped.length) parts.push(`<details class="save-sec save-skip"><summary>跳过 ${skipped.length} 项（不写入产品库）</summary>
+    <ul class="save-skip-list">${skipped.slice(0,40).map(x=>`<li><span>${escapeHtml(x.name||'(空)')}</span><em>${escapeHtml(x.reason)}</em></li>`).join('')}${skipped.length>40?`<li><span>…</span><em>其余 ${skipped.length-40} 项同理</em></li>`:''}</ul></details>`);
+  if (added.length||updated.length) parts.push(`<p class="save-sync-note">保存后，当前报价单里同一设备的所有行成本价会一起同步为新价。</p>`);
+  $('#saveDialogBody').innerHTML = parts.join('');
+}
+
+async function submitSaveToLibrary(){
+  if (!saveCandidates) return;
+  const picked = { added: [], updated: [] };
+  $$('#saveDialogBody input[data-pick]').forEach(el=>{
+    if (!el.checked) return;
+    const [group, idx] = el.dataset.pick.split(':');
+    const src = saveCandidates[group]?.[Number(idx)];
+    if (src) picked[group].push(src);
+  });
+  const items = [...picked.added, ...picked.updated].map(x=>({
+    productId:x.productId||null, name:x.name, spec:x.spec, unit:x.unit, cost:x.cost, price:x.price, category:x.category
+  }));
+  if (!items.length) { toast('没有勾选任何明细'); return; }
+  const btn = $('#confirmSaveDialog');
+  btn.disabled = true; btn.textContent = '保存中…';
+  try {
+    const result = await apiFetch('/api/products/save', { method:'POST', body: JSON.stringify({ items }) });
+    // 用户口径：同一产品的其他行成本价一起同步
+    const byId = saveCandidates.byId;
+    let synced = 0;
+    for (const u of (result.updated||[])) {
+      const key = productKeyOf(u.name);
+      project.items.forEach(row=>{
+        const prod = row.productId ? byId.get(row.productId) : null;
+        const same = (prod && productKeyOf(prod.name)===key) || productKeyOf(row.name)===key;
+        if (same && Number(row.cost)!==Number(u.newCost)) { row.cost=u.newCost; synced++; }
+      });
+    }
+    if (synced) { renderRows(); renderSummary(); renderPrint(); persist(); }
+    $('#saveDialog').close();
+    const bits=[];
+    if (result.added?.length) bits.push(`新增 ${result.added.length} 项`);
+    if (result.updated?.length) bits.push(`更新成本价 ${result.updated.length} 项`);
+    if (synced) bits.push(`同步清单 ${synced} 行`);
+    toast(bits.length ? `已写入产品库：${bits.join('、')}` : '没有写入任何内容', 5000);
+    if (synced) $('#saveState').textContent = '● 已保存并同步成本价';
+    await loadProductCatalog();
+  } catch (error) {
+    toast(`保存到产品库失败：${error.message}`, 5000);
+  } finally {
+    btn.disabled = false; btn.textContent = '确认入库';
+  }
+}
+
 async function openDrawer(){renderCategories();renderLibrary('#libraryList',$('#librarySearch').value);$('#libraryDrawer').classList.remove('hidden');$('#drawerBackdrop').classList.remove('hidden');await loadProductCatalog();renderCategories();renderLibrary('#libraryList',$('#librarySearch').value);}
 function closeDrawer(){$('#libraryDrawer').classList.add('hidden');$('#drawerBackdrop').classList.add('hidden');}
 
@@ -337,7 +458,7 @@ async function refreshKnowledge(){
   try{knowledgeState=await apiFetch('/api/knowledge');renderKnowledge(knowledgeState);await loadProductCatalog()}catch(error){toast(error.message)}
 }
 async function loadProductCatalog(){
-  try{const data=await apiFetch('/api/products');importedProducts=(data.products||[]).map(x=>({...x,vendor:true}));catalogMeta={count:importedProducts.length,sources:data.sources||[],duplicateCount:Number(data.duplicateCount)||0};const status=$('#catalogStatus');if(status){status.classList.remove('error');status.textContent=`已加载 ${catalogMeta.count} 个厂家产品 · ${catalogMeta.sources.length} 份价格资料 · ${catalogMeta.duplicateCount} 条重复型号已按后上传覆盖`};renderLibrary('#libraryPageGrid',$('#librarySearchPage')?.value||'');if(!$('#libraryDrawer').classList.contains('hidden')){renderCategories();renderLibrary('#libraryList',$('#librarySearch').value)}}catch(error){const status=$('#catalogStatus');if(status){status.textContent=`产品目录读取失败：${error.message}`;status.classList.add('error')}console.warn('厂家产品目录加载失败',error)}
+  try{const data=await apiFetch('/api/products');importedProducts=(data.products||[]).map(x=>({...x,vendor:x.origin!=='user'}));catalogMeta={count:importedProducts.length,sources:data.sources||[],duplicateCount:Number(data.duplicateCount)||0,userCount:Number(data.userCount)||0,costOverrideCount:Number(data.costOverrideCount)||0};const status=$('#catalogStatus');if(status){status.classList.remove('error');status.textContent=`已加载 ${catalogMeta.count} 个产品 · ${catalogMeta.sources.length} 份厂家资料${catalogMeta.userCount?` · ${catalogMeta.userCount} 个自建`:''}${catalogMeta.costOverrideCount?` · ${catalogMeta.costOverrideCount} 个成本价已改`:''}`};renderLibrary('#libraryPageGrid',$('#librarySearchPage')?.value||'');if(!$('#libraryDrawer').classList.contains('hidden')){renderCategories();renderLibrary('#libraryList',$('#librarySearch').value)}}catch(error){const status=$('#catalogStatus');if(status){status.textContent=`产品目录读取失败：${error.message}`;status.classList.add('error')}console.warn('厂家产品目录加载失败',error)}
 }
 // 子系统筛选状态：一个资料可能含多个子系统，所以是多选，且一个资料会出现在它命中的每个筛选下
 let systemFilter=[];
@@ -571,6 +692,10 @@ $('#newProject').onclick=$('#newProjectSide').onclick=$('#newProjectArchive').on
 $('#addBlankRow').onclick=()=>{project.items.push(item('其他','新增项目','','项',1,0,0));renderRows();renderSummary();persist();};
 $('#clearItems').onclick=()=>{if(confirm('确认清空当前项目的全部报价明细？')){project.items=[];renderRows();renderSummary();persist();}};
 $('#openLibrary').onclick=openDrawer;$('#closeLibrary').onclick=closeDrawer;$('#drawerBackdrop').onclick=closeDrawer;
+$('#saveToLibrary').onclick=openSaveDialog;
+$('#closeSaveDialog').onclick=()=>$('#saveDialog').close();
+$('#cancelSaveDialog').onclick=()=>$('#saveDialog').close();
+$('#confirmSaveDialog').onclick=submitSaveToLibrary;
 $('#librarySearch').oninput=e=>{if(activeCategory!=='全部'){activeCategory='全部';renderCategories()}renderLibrary('#libraryList',e.target.value)};$('#librarySearchPage').oninput=e=>{if(activeCategory!=='全部'){activeCategory='全部';renderCategories()}renderLibrary('#libraryPageGrid',e.target.value)};
 $('#smartSplit').onclick=smartSplit;$('#exportExcel').onclick=$('#dialogExcel').onclick=exportExcel;
 $('#printQuote').onclick=$('#dialogPrint').onclick=()=>{renderPrint();window.print()};

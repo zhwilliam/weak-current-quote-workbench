@@ -32,6 +32,9 @@ const configFile = path.join(dataDir, 'config.json');
 const keyFile = path.join(dataDir, 'deepseek-key.dpapi');
 const indexFile = path.join(dataDir, 'knowledge-index.json');
 const catalogFile = path.join(dataDir, 'product-catalog.json');
+// 自建产品 + 成本价覆盖：与 product-catalog.json 分离保存。
+// catalog 每次 rebuild 都会被厂家价格表全量覆盖，手动维护的数据必须放在这里才不会丢。
+const userProductFile = path.join(dataDir, 'user-products.json');
 const port = Number(process.env.PORT || 4173);
 const host = '127.0.0.1';
 const officeCliCommand = process.env.OFFICECLI_PATH || 'officecli';
@@ -73,6 +76,7 @@ async function writeJson(filename, value) {
 let config = await readJson(configFile, defaultConfig);
 let knowledge = await readJson(indexFile, { documents: [], updatedAt: null });
 let catalog = await readJson(catalogFile, { products: [], updatedAt: null });
+let userProducts = await readJson(userProductFile, { products: [], costOverrides: {}, updatedAt: null });
 
 function psEncoded(script) { return Buffer.from(script, 'utf16le').toString('base64'); }
 function runProcess(command, args, input = '', timeout = 120000) {
@@ -646,13 +650,120 @@ async function buildProductCatalog() {
   return catalog;
 }
 
+// ===== 自建产品与成本价覆盖 =====
+// catalog 是厂家价格表的只读快照（每次 rebuild 全量覆盖），手动维护的数据必须独立存放：
+//   1) userProducts.products   → 报价清单里手写、产品库里没有的设备
+//   2) userProducts.costOverrides → 对手头实际成本价的覆盖，按产品型号归一化 key 存
+// 冲突规则：成本价永远以手动填写的为准；报价单价仍以厂家价格表为准。
+function mergedProducts() {
+  const out = new Map();
+  const overrides = userProducts.costOverrides || {};
+  for (const p of catalog.products || []) {
+    const key = productKey(p.name);
+    const row = { ...p, origin: 'vendor' };
+    const ov = overrides[key];
+    if (ov && Number(ov.cost) > 0 && Number(ov.cost) !== Number(p.cost)) {
+      row.vendorCost = Number(p.cost) || 0;
+      row.cost = Number(ov.cost);
+      row.costOverridden = true;
+      row.costOverrideAt = ov.updatedAt || 0;
+    }
+    out.set(key, row);
+  }
+  for (const up of userProducts.products || []) {
+    const key = productKey(up.name);
+    if (out.has(key)) {
+      // 与厂家产品同型号：不新增重复行，只把成本当覆盖处理
+      const hit = out.get(key);
+      if (Number(up.cost) > 0 && Number(up.cost) !== Number(hit.cost)) {
+        hit.vendorCost = Number(hit.cost) || 0;
+        hit.cost = Number(up.cost);
+        hit.costOverridden = true;
+      }
+      continue;
+    }
+    out.set(key, { ...up, origin: 'user' });
+  }
+  return [...out.values()];
+}
+
+const SKIP_NAME = /^(新增项目|新增设备|待确认项目|新项目|其他|项目)$/;
+const NOISE_LINE = /合计|小计|总计|备注|说明|税金|运费|运输|吊装|培训|验收|不可预见|按实|另计|待定/;
+
+// 把报价清单里的行写入产品库。返回 added/updated/skipped 三组供前端展示。
+async function upsertUserProducts(items = []) {
+  const added = [], updated = [], skipped = [];
+  const vendorByKey = new Map((catalog.products || []).map(p => [productKey(p.name), p]));
+  const userByKey = new Map((userProducts.products || []).map(p => [productKey(p.name), p]));
+  if (!userProducts.costOverrides) userProducts.costOverrides = {};
+  const overrides = userProducts.costOverrides;
+
+  for (const raw of items) {
+    const name = String(raw.name || '').trim();
+    const spec = String(raw.spec || '').trim();
+    const unit = String(raw.unit || '').trim() || '台';
+    const cost = Number(raw.cost) || 0;
+    const price = Number(raw.price) || 0;
+    if (!name || name.length < 2) { skipped.push({ name: name || '(空)', reason: '名称为空或过短' }); continue; }
+    if (SKIP_NAME.test(name)) { skipped.push({ name, reason: '仍是占位名，未填实际设备' }); continue; }
+
+    // —— 定位产品库里是否已有这个产品：先按 id，再按名称，最后从规格里提取型号
+    let vendor = null;
+    if (raw.productId) vendor = (catalog.products || []).find(p => p.id === raw.productId) || null;
+    if (!vendor) vendor = vendorByKey.get(productKey(name)) || null;
+    if (!vendor && spec) {
+      for (const token of (spec.match(/[A-Za-z][A-Za-z0-9._\/-]{3,}/g) || [])) {
+        const hit = vendorByKey.get(productKey(token));
+        if (hit) { vendor = hit; break; }
+      }
+    }
+
+    if (vendor) {
+      const key = productKey(vendor.name);
+      const effective = overrides[key]?.cost ?? (Number(vendor.cost) || 0);
+      if (cost > 0 && cost !== Number(effective)) {
+        overrides[key] = { cost, updatedAt: Date.now(), name: vendor.name };
+        updated.push({ name: vendor.name, oldCost: Number(effective) || 0, newCost: cost, source: vendor.source || '' });
+      } else {
+        skipped.push({ name: vendor.name, reason: '成本价与产品库一致' });
+      }
+      continue;
+    }
+
+    // —— 只有「产品库里没有的新设备」才需要过滤噪声与空价：
+    //    已有产品的规格里常出现「说明」「备注」等字样，不能因此把它判成合计行
+    if (NOISE_LINE.test(`${name} ${spec}`)) { skipped.push({ name, reason: '看起来是合计/说明行' }); continue; }
+    if (cost <= 0 && price <= 0) { skipped.push({ name, reason: '成本价和报价单价都为空' }); continue; }
+
+    // —— 手写的新设备
+    const key = productKey(name);
+    const existed = userByKey.get(key);
+    const givenCategory = String(raw.category || '').trim();
+    const category = givenCategory && !/^(其他|未分类)$/.test(givenCategory)
+      ? givenCategory
+      : categoryFromSheet(`${name} ${spec}`);
+    const record = {
+      id: existed?.id || ('user-' + crypto.createHash('sha1').update(key).digest('hex').slice(0, 16)),
+      category, name, spec: spec.slice(0, 500), unit, cost, price,
+      source: '手动添加', createdAt: existed?.createdAt || Date.now(), updatedAt: Date.now()
+    };
+    if (existed) Object.assign(existed, record);
+    else { userProducts.products.push(record); userByKey.set(key, record); }
+    added.push({ name, category, unit, cost, price, updated: Boolean(existed) });
+  }
+
+  userProducts.updatedAt = Date.now();
+  await writeJson(userProductFile, userProducts);
+  return { added, updated, skipped, total: mergedProducts().length };
+}
+
 function publicKnowledge() {
   const docs = knowledge.documents.map(d => {
     const { text, ...rest } = d;
     const systems = docSystems(d);
     return { ...rest, systems, primarySystem: rest.primarySystem || systems[0]?.name || '未分类', chars: text?.length || 0 };
   });
-  return { documents: docs.sort((a,b)=>b.indexedAt-a.indexedAt), updatedAt: knowledge.updatedAt, knowledgePath: config.knowledgePath, formatProfile: config.formatProfile || '', productCount:catalog.products.length, systemTypes: SYSTEM_TYPES.map(s=>({key:s.key,name:s.name})) };
+  return { documents: docs.sort((a,b)=>b.indexedAt-a.indexedAt), updatedAt: knowledge.updatedAt, knowledgePath: config.knowledgePath, formatProfile: config.formatProfile || '', productCount:mergedProducts().length, systemTypes: SYSTEM_TYPES.map(s=>({key:s.key,name:s.name})) };
 }
 
 function relevantDocuments(query) {
@@ -2037,8 +2148,36 @@ async function api(req, res, url) {
     return send(res,200,{ok:true,message:result.content,model:result.model,usage:result.usage});
   }
   if (req.method === 'GET' && url.pathname === '/api/knowledge') return send(res,200,publicKnowledge());
-  if (req.method === 'GET' && url.pathname === '/api/products') return send(res,200,{products:catalog.products,updatedAt:catalog.updatedAt,sources:catalog.sources||[],rawCount:catalog.rawCount||catalog.products.length,uniqueCount:catalog.uniqueCount||catalog.products.length,duplicateCount:catalog.duplicateCount||0,mergePolicy:catalog.mergePolicy||'price-first-dedupe-by-model-case-fills-missing'});
+  if (req.method === 'GET' && url.pathname === '/api/products') {
+    const products = mergedProducts();
+    return send(res,200,{products,updatedAt:catalog.updatedAt,sources:catalog.sources||[],rawCount:catalog.rawCount||catalog.products.length,uniqueCount:products.length,duplicateCount:catalog.duplicateCount||0,userCount:(userProducts.products||[]).length,costOverrideCount:Object.keys(userProducts.costOverrides||{}).length,mergePolicy:'price-first-dedupe-by-model-case-fills-missing-manual-cost-wins'});
+  }
   if (req.method === 'POST' && url.pathname === '/api/products/rebuild') { const result=await buildProductCatalog(); return send(res,200,{ok:true,...result}); }
+  // 把报价清单里手动填的设备 / 改过的成本价写进产品库
+  if (req.method === 'POST' && url.pathname === '/api/products/save') {
+    try {
+      const body = JSON.parse(await readBody(req));
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (!items.length) return send(res,400,{error:'没有可保存的明细'});
+      const result = await upsertUserProducts(items);
+      return send(res,200,{ok:true,...result});
+    } catch (error) {
+      logCrash('api/products/save', error);
+      return send(res,500,{error:`保存失败：${error.message}`});
+    }
+  }
+  // 删除自建产品 / 撤销成本覆盖
+  if (req.method === 'DELETE' && url.pathname.startsWith('/api/products/user/')) {
+    const id = decodeURIComponent(url.pathname.slice('/api/products/user/'.length));
+    const before = (userProducts.products||[]).length;
+    userProducts.products = (userProducts.products||[]).filter(p=>p.id!==id);
+    let removedOverride = false;
+    for (const [key, ov] of Object.entries(userProducts.costOverrides||{})) {
+      if (String(ov.name||'') && productKey(ov.name) === productKey(id)) { delete userProducts.costOverrides[key]; removedOverride = true; }
+    }
+    await writeJson(userProductFile, userProducts);
+    return send(res,200,{ok:true,removed:(userProducts.products||[]).length<before,removedOverride});
+  }
   if (req.method === 'POST' && url.pathname === '/api/knowledge/scan') {
     const body = await readJsonBody(req); const results = await scanKnowledge(body.path || config.knowledgePath);
     return send(res,200,{ok:true,indexed:results.length,...publicKnowledge()});

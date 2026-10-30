@@ -8,3 +8,6 @@ ui-redesign-preview.png
 *.blockmap
 
 .tmp/
+
+# 发布核验临时文件
+.release-check.tmp

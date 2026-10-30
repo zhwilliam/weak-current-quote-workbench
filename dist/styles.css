@@ -603,6 +603,47 @@ h1,h2,h3,h4,p{margin:0}
 }
 .paper-preview{background:#E9EEF6;padding:25px;overflow:auto;height:calc(100% - 132px)}
 
+/* 保存入库确认弹窗 */
+/* dialog 是 position:fixed + inset:0，height:auto 会被解析成填满视口，必须用 fit-content */
+.save-dialog{width:min(880px,94vw);height:fit-content;max-height:min(760px,90vh);overflow:hidden}
+.save-dialog[open]{display:flex;flex-direction:column}
+.save-dialog-body{padding:16px 21px;overflow:auto;flex:1 1 auto;min-height:0}
+.save-sec{margin-bottom:20px}
+.save-sec h3{font-size:13.5px;display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.save-count{
+  font-size:10.5px;font-weight:700;color:#fff;background:var(--brand-1);
+  border-radius:999px;padding:2px 8px
+}
+.save-count.warn{background:#B4630C}
+.save-desc{font-size:11px;color:var(--muted);line-height:1.7;margin-bottom:8px}
+.save-table{min-width:0}
+.save-table th{font-size:10px;padding:7px 8px}
+.save-table td{font-size:11px;padding:7px 8px;vertical-align:middle}
+.save-table td.num{text-align:right;font-variant-numeric:tabular-nums}
+.save-table td.num.strong{font-weight:700;color:var(--ink)}
+.save-table td.num.up{color:#B4630C}
+.save-table td.num.down{color:#0E7A52}
+.save-skip{border:1px solid var(--line);border-radius:var(--r-md);padding:10px 13px}
+.save-skip summary{font-size:11.5px;color:var(--muted);cursor:pointer}
+.save-skip-list{list-style:none;margin:9px 0 0;padding:0;max-height:180px;overflow:auto}
+.save-skip-list li{display:flex;justify-content:space-between;gap:12px;font-size:10.5px;padding:4px 0;border-bottom:1px dashed #EDF1F7}
+.save-skip-list li span{color:var(--ink)}
+.save-skip-list li em{color:var(--muted);font-style:normal;white-space:nowrap}
+.save-sync-note{
+  font-size:11px;color:#2A55A8;background:var(--brand-tint-2);border:1px solid #D5E5FA;
+  border-radius:var(--r-md);padding:10px 13px;line-height:1.7
+}
+.save-empty{padding:36px 12px;text-align:center;font-size:13px;color:var(--ink)}
+.save-hint{margin-top:10px;font-size:11.5px;color:var(--muted);line-height:1.9}
+
+/* 产品来源标记 */
+.product-flag{
+  display:inline-block;margin-left:6px;font-size:9px;font-weight:700;border-radius:999px;
+  padding:2px 6px;vertical-align:1px;white-space:nowrap
+}
+.product-flag.user{color:#fff;background:#7A5AA8}
+.product-flag.cost{color:#8A4B00;background:#FFE9CC}
+
 .ai-dialog{width:min(1080px,95vw)}
 .ai-dialog .quote-table{min-width:900px}
 .ai-dialog .quote-table td{font-size:10px;padding:8px}
