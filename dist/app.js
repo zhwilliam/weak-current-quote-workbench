@@ -39,8 +39,97 @@ const sampleProject = () => ({
 
 function item(category,name,spec,unit,qty,cost,price,note=''){return {id:crypto.randomUUID(),category,name,spec,unit,qty,cost,price,note};}
 
+/* ===== 每日空白报价单（1.0.25）=====
+   规则：跨天打开时新建空白报价单，历史报价全部留在「项目归档」；
+   当天内反复开关仍恢复正在编辑的项目，避免丢失未完成的工作。 */
+const EMPTY_PROJECT_NAME = '新建弱电项目';
+function localDayKey(ts){
+  const d = ts ? new Date(ts) : new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+function isBlankProject(p){
+  if(!p) return false;
+  const named = String(p.projectName||'').trim();
+  return !(p.items||[]).length
+    && !String(p.customerName||'').trim()
+    && !String(p.requirement||'').trim()
+    && (named === '' || named === EMPTY_PROJECT_NAME || named === '未命名项目');
+}
+/* ===== 报价项目服务端持久化 =====
+   安装版的页面地址是 http://127.0.0.1:随机端口，localStorage 按 origin 隔离，
+   端口一变数据就成了另一份（实测 LevelDB 里已堆积 22 个端口的数据）。
+   因此把项目列表存到服务端 projects.json，作为跨端口、跨重启的权威数据。 */
+let serverSaveTimer = null;
+function queueServerSave(){
+  clearTimeout(serverSaveTimer);
+  serverSaveTimer = setTimeout(()=>{ pushProjectsToServer().catch(()=>{}); }, 700);
+}
+async function pushProjectsToServer(){
+  await fetch('/api/projects', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ projects: store.projects, activeId: store.activeId })
+  });
+}
+function mergeStores(local, remote){
+  const map = new Map();
+  for (const p of [...(remote?.projects || []), ...(local?.projects || [])]) {
+    if (!p || !p.id) continue;
+    const prev = map.get(p.id);
+    if (!prev || (p.updatedAt || 0) > (prev.updatedAt || 0)) map.set(p.id, p);
+  }
+  let projects = [...map.values()].filter(p => p.id !== 'sample-kindergarten');
+  const wanted = local?.activeId || remote?.activeId || '';
+  // 只要存在真实项目，就不保留多余的空白录入单，避免空卡片挤占归档
+  const realOnes = projects.filter(p => !isBlankProject(p));
+  if (realOnes.length) {
+    const activeBlank = projects.find(p => isBlankProject(p) && p.id === wanted);
+    projects = activeBlank ? [...realOnes, activeBlank] : realOnes;
+  }
+  const activeId = projects.some(p => p.id === wanted) ? wanted : (projects[0]?.id || '');
+  return { projects, activeId };
+}
+async function hydrateFromServer(){
+  let remote = null;
+  try { remote = await apiFetch('/api/projects'); } catch { return; }
+  const hasRemote = !!(remote && Array.isArray(remote.projects) && remote.projects.length);
+  const hasLocal = !!(store.projects && store.projects.length);
+  if (!hasRemote && !hasLocal) return;
+  // 两边都取，按项目 id 保留 updatedAt 较新的一份：既不会丢本地刚编辑的内容，
+  // 也不会因为换了端口/清空缓存就看不到服务端的历史。
+  const merged = mergeStores(store, remote || {});
+  if (!merged.projects.length) return;
+  store = merged;
+  store.projects.forEach(p => { if (!p.quoteTemplate) p.quoteTemplate = 'standard'; });
+  try { localStorage.setItem(storageKey, JSON.stringify(store)); } catch {}
+  if (!hasRemote) { try { await pushProjectsToServer(); } catch {} }
+}
+let dailyResetInfo = null;
+function bootstrapActiveProject(){
+  const today = localDayKey();
+  // ① 今天已经动过的项目 → 继续用它（当天内反复开关不丢数据）
+  const todays = store.projects.filter(p => p.dayKey === today);
+  if(todays.length){
+    // 真实项目优先于空白录入单，其次才比更新时间
+    todays.sort((a,b)=>{
+      const ab = isBlankProject(a) ? 1 : 0, bb = isBlankProject(b) ? 1 : 0;
+      if(ab !== bb) return ab - bb;
+      return b.updatedAt - a.updatedAt;
+    });
+    return todays[0];
+  }
+  // ② 跨天：复用一条已有的纯空白录入单，避免归档堆满空卡片
+  const archivedCount = store.projects.filter(p=>!isBlankProject(p)).length;
+  let picked = store.projects.slice().sort((a,b)=>b.updatedAt-a.updatedAt).find(isBlankProject);
+  if(!picked){ picked = createEmptyProject(); store.projects.push(picked); }
+  picked.dayKey = today;
+  picked.updatedAt = Date.now();
+  if(archivedCount) dailyResetInfo = { archived: archivedCount, date: today };
+  return picked;
+}
+
 let store = loadStore();
-let project = store.projects.find(p=>p.id===store.activeId) || store.projects[0];
+let project = null;   // 等 hydrateFromServer() 拿到权威数据后再绑定
 let activeCategory = '全部';
 let serviceState = { local:false, keyConfigured:false, model:'deepseek-flash' };
 let knowledgeState = { documents:[], formatProfile:'' };
@@ -58,12 +147,14 @@ async function apiFetch(url, options={}){
 
 function loadStore(){
   try { const value=JSON.parse(localStorage.getItem(storageKey)); if(value?.projects?.length){value.projects.forEach(p=>{if(!p.quoteTemplate)p.quoteTemplate='standard'});return value;} } catch(e){}
-  const first=sampleProject(); return {projects:[first],activeId:first.id};
+  const first=createEmptyProject(); return {projects:[first],activeId:first.id};
 }
-function persist(message='已自动保存'){
+function persist(message='已自动保存', touchDay=true){
   project.updatedAt=Date.now();
+  if(touchDay) project.dayKey=localDayKey();
   store.activeId=project.id;
   localStorage.setItem(storageKey,JSON.stringify(store));
+  queueServerSave();
   $('#saveState').textContent='● '+message;
   $('#savedTime').textContent='刚刚';
   renderRecent(); renderArchive();
@@ -218,18 +309,18 @@ function updateTemplateHint(){
 }
 
 function renderRecent(){
-  $('#recentProjects').innerHTML=store.projects.slice().sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,5).map(p=>`<button class="project-link ${p.id===project.id?'active':''}" data-id="${p.id}">${escapeHtml(p.projectName||'未命名项目')}<small>${escapeHtml(p.customerName||'未填写客户')}</small></button>`).join('');
+  $('#recentProjects').innerHTML=store.projects.filter(p=>p.id===project.id||!isBlankProject(p)).slice().sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,5).map(p=>`<button class="project-link ${p.id===project.id?'active':''}" data-id="${p.id}">${escapeHtml(p.projectName||'未命名项目')}<small>${escapeHtml(p.customerName||'未填写客户')}</small></button>`).join('');
   $$('.project-link').forEach(b=>b.onclick=()=>switchProject(b.dataset.id));
 }
 function renderArchive(){
   const root=$('#archiveGrid'); if(!root)return;
-  root.innerHTML=store.projects.slice().sort((a,b)=>b.updatedAt-a.updatedAt).map(p=>{const total=p.items.reduce((s,x)=>s+x.qty*x.price,0);return `<article class="archive-card ${p.id===project.id?'current':''}" data-id="${p.id}"><div class="archive-meta"><span class="eyebrow">${new Date(p.updatedAt).toLocaleString('zh-CN')}</span>${p.id===project.id?'<span class="archive-current">当前项目</span>':''}</div><h3>${escapeHtml(p.projectName||'未命名项目')}</h3><p>${escapeHtml(p.customerName||'未填写客户')} · ${p.items.length} 项明细</p><div class="archive-total">${money(total)}</div><div class="archive-actions"><button class="archive-edit" data-edit-project="${p.id}" aria-label="修改${escapeHtml(p.projectName||'未命名项目')}">修改项目</button><button class="archive-delete" data-delete-project="${p.id}" aria-label="删除${escapeHtml(p.projectName||'未命名项目')}">删除</button></div></article>`}).join('');
+  root.innerHTML=store.projects.slice().filter(p=>p.id===project.id||!isBlankProject(p)).sort((a,b)=>b.updatedAt-a.updatedAt).map(p=>{const total=p.items.reduce((s,x)=>s+x.qty*x.price,0);return `<article class="archive-card ${p.id===project.id?'current':''}" data-id="${p.id}"><div class="archive-meta"><span class="eyebrow">${new Date(p.updatedAt).toLocaleString('zh-CN')}</span>${p.id===project.id?'<span class="archive-current">当前项目</span>':''}</div><h3>${escapeHtml(p.projectName||'未命名项目')}</h3><p>${escapeHtml(p.customerName||'未填写客户')} · ${p.items.length} 项明细</p><div class="archive-total">${money(total)}</div><div class="archive-actions"><button class="archive-edit" data-edit-project="${p.id}" aria-label="修改${escapeHtml(p.projectName||'未命名项目')}">修改项目</button><button class="archive-delete" data-delete-project="${p.id}" aria-label="删除${escapeHtml(p.projectName||'未命名项目')}">删除</button></div></article>`}).join('');
   $$('.archive-card',root).forEach(x=>x.onclick=e=>{if(e.target.closest('button'))return;switchProject(x.dataset.id);showView('quote')});
   $$('[data-edit-project]',root).forEach(button=>button.onclick=e=>{e.stopPropagation();switchProject(button.dataset.editProject);showView('quote');toast('已打开项目，可直接修改')});
   $$('[data-delete-project]',root).forEach(button=>button.onclick=e=>{e.stopPropagation();deleteProject(button.dataset.deleteProject)});
 }
-function switchProject(id){const p=store.projects.find(x=>x.id===id);if(!p)return;project=p;store.activeId=id;bindProject();renderRecent();persist('已切换项目');}
-function createEmptyProject(){return {...sampleProject(),id:crypto.randomUUID(),customerName:'',projectName:'新建弱电项目',quoteDate:new Date().toISOString().slice(0,10),requirement:'',items:[],updatedAt:Date.now()}}
+function switchProject(id){const p=store.projects.find(x=>x.id===id);if(!p)return;project=p;store.activeId=id;bindProject();renderRecent();persist('已切换项目', false);}
+function createEmptyProject(){return {...sampleProject(),id:crypto.randomUUID(),customerName:'',projectName:'新建弱电项目',quoteDate:localDayKey(),requirement:'',items:[],updatedAt:Date.now(),dayKey:localDayKey()}}
 function deleteProject(id){
   const target=store.projects.find(x=>x.id===id);if(!target)return;
   if(!confirm(`确认删除项目“${target.projectName||'未命名项目'}”？\n删除后无法恢复。`))return;
@@ -759,7 +850,12 @@ function renderAttachments() {
   if (clearBtn) clearBtn.classList.toggle('hidden', !attachments.length);
   if (!attachments.length) { list.classList.remove('has-items'); list.innerHTML = ''; return; }
   list.classList.add('has-items');
-  list.innerHTML = attachments.map((a) => {
+  const todayKey = localDayKey();
+  const staleCount = attachments.filter(a => a.uploadedAt && localDayKey(a.uploadedAt) !== todayKey).length;
+  const staleTip = staleCount
+    ? `<div class="attach-stale">其中 ${staleCount} 个附件是此前上传的；如与新报价无关，请点右上角「清空」，避免被一起带入 AI 拆解。</div>`
+    : '';
+  list.innerHTML = staleTip + attachments.map((a) => {
     const bad = attachBad(a);
     const ico = bad ? 'bad' : (a.type === 'list' ? 'list' : 'drawing');
     const label = bad ? '!' : (ATTACH_LABEL[a.type] || '附件');
@@ -1173,5 +1269,15 @@ $('#systemChips')?.addEventListener('click',e=>{
 });
 /* 右上角保持中性身份，不回显联系人姓名（本程序后续可能给他人使用） */
 
-try{aiSuggestion=JSON.parse(sessionStorage.getItem('weak-current-last-ai-result')||'null')}catch{}if(aiSuggestion)setAiRunStatus('success',`上次AI拆解结果：${aiSuggestion.items?.length||0} 项`);bindProject();updateTemplateHint();renderRecent();renderArchive();renderLibrary('#libraryPageGrid');persist();refreshHealth();refreshKnowledge();loadProductCatalog();
+async function boot(){
+  try { await hydrateFromServer(); } catch {}
+  project = bootstrapActiveProject();
+  store.activeId = project.id;
+  try{ aiSuggestion=JSON.parse(sessionStorage.getItem('weak-current-last-ai-result')||'null') }catch{}
+  if(aiSuggestion) setAiRunStatus('success',`上次AI拆解结果：${aiSuggestion.items?.length||0} 项`);
+  bindProject(); updateTemplateHint(); renderRecent(); renderArchive(); renderLibrary('#libraryPageGrid');
+  persist(); refreshHealth(); refreshKnowledge(); loadProductCatalog();
+  if(dailyResetInfo){ setTimeout(()=>toast(`新的一天，已换用空白报价单；此前 ${dailyResetInfo.archived} 个报价项目仍保存在「项目归档」`),700) }
+}
+boot();
 window.desktopBridge?.getPaths().then(paths=>{const el=$('#workDataPath');if(el)el.textContent=`工作数据位置：${paths.workRoot}`}).catch(()=>{});

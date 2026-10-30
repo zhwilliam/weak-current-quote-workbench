@@ -842,6 +842,7 @@ h1,h2,h3,h4,p{margin:0}
 .attach-hint{font-size:10.5px;color:#93A3BC}
 .attach-list{display:none;flex-direction:column;gap:6px;margin-top:8px}
 .attach-list.has-items{display:flex}
+.attach-stale{border:1px solid #F3D9A4;background:#FFF9EC;color:#8A6412;border-radius:9px;padding:6px 10px;font-size:11px;line-height:1.5}
 .attach-card{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:9px;padding:7px 10px;background:#FBFDFF;font-size:11.5px}
 .attach-ico{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;flex:none;font-size:9.5px;font-weight:700;color:#fff;background:var(--brand-grad);letter-spacing:.3px}
 .attach-ico.list{background:linear-gradient(135deg,#12A66B,#0E7A52)}

@@ -28,6 +28,7 @@ if (process.resourcesPath) {
 const dist = path.join(root, 'dist');
 const dataDir = process.env.WEAK_CURRENT_DATA_DIR ? path.resolve(process.env.WEAK_CURRENT_DATA_DIR) : path.join(root, '.data');
 const filesDir = path.join(dataDir, 'knowledge');
+const projectsFile = path.join(dataDir, 'projects.json');
 const configFile = path.join(dataDir, 'config.json');
 const keyFile = path.join(dataDir, 'deepseek-key.dpapi');
 const indexFile = path.join(dataDir, 'knowledge-index.json');
@@ -2209,6 +2210,21 @@ function attachmentsContext(records = []) {
 async function api(req, res, url) {
   if (req.method === 'GET' && url.pathname === '/api/health') {
     return send(res,200,{ok:true,local:true,keyConfigured:existsSync(keyFile),model:config.model,dataPath:dataDir,knowledgePath:config.knowledgePath,documents:knowledge.documents.length,cases:knowledge.documents.filter(d=>d.kind==='case').length,prices:knowledge.documents.filter(d=>d.kind==='price').length,products:catalog.products.length,formatProfile:config.formatProfile||''});
+  }
+  // 报价项目持久化：安装版每次启动都用随机端口，localStorage 的 origin 会跟着变，
+  // 数据只能存到服务端文件里才不会丢。
+  if (req.method === 'GET' && url.pathname === '/api/projects') {
+    const data = await readJson(projectsFile, { projects: [], activeId: '', updatedAt: 0 });
+    const projects = Array.isArray(data.projects) ? data.projects : [];
+    return send(res, 200, { projects, activeId: data.activeId || '', updatedAt: data.updatedAt || 0 });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/projects') {
+    const body = await readJsonBody(req);
+    const projects = Array.isArray(body.projects) ? body.projects : [];
+    if (projects.length > 2000) return send(res, 400, { error: '项目数量超出上限' });
+    const payload = { projects, activeId: String(body.activeId || ''), updatedAt: Date.now() };
+    await writeJson(projectsFile, payload);
+    return send(res, 200, { ok: true, count: projects.length, updatedAt: payload.updatedAt });
   }
   if (req.method === 'POST' && url.pathname === '/api/settings') {
     const body = await readJsonBody(req);
