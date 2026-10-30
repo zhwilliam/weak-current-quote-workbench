@@ -353,6 +353,72 @@ async function extractDocxText(file) {
   return docxXmlToText(xmlBuf.toString('utf8'));
 }
 
+// ---------- .xls 原生解析：绕过 officecli 的格式限制 ----------
+// officecli 只认 .xlsx/.docx/.pptx，遇到 .xls 直接抛 Unsupported file type，
+// 于是每份老版 Excel 报价清单都只能入库为空文本、子系统全部「未识别」。
+// .xls 实际有两种形态：OLE2/BIFF8 二进制（Excel 97-2003）与 SpreadsheetML 2003 XML
+// （本程序自己导出的就是后者），SheetJS 两种都能读。
+// 这里读完转成与 officecli annotated 完全一致的文本形态，
+// 下游 parseCaseDocument / parsePriceDocument 无需任何改动。
+let xlsxModule = null;
+function loadXlsx() {
+  if (!xlsxModule) {
+    try {
+      xlsxModule = Module.createRequire(import.meta.url)('xlsx');
+    } catch (error) {
+      throw new Error(`读取 .xls 需要的解析组件未就绪：${error.message}`);
+    }
+  }
+  return xlsxModule;
+}
+
+function xlsToAnnotatedText(buf) {
+  const XLSX = loadXlsx();
+  const wb = XLSX.read(buf, { type: 'buffer', cellDates: false, cellNF: false, cellHTML: false, cellFormula: false });
+  const out = [];
+  for (const rawName of wb.SheetNames) {
+    const ws = wb.Sheets[rawName];
+    if (!ws || !ws['!ref']) continue;
+    // Sheet 名会写进 [/{name}/row[N]]，去掉方括号与斜杠避免破坏行格式
+    const name = String(rawName).replace(/[\/\[\]]/g, '_').trim().slice(0, 60) || `Sheet${out.length}`;
+    out.push(`=== Sheet: ${name} ===`);
+    const range = XLSX.utils.decode_range(ws['!ref']);
+    for (let r = range.s.r; r <= range.e.r; r += 1) {
+      const cells = [];
+      for (let c = range.s.c; c <= range.e.c; c += 1) {
+        const cell = ws[XLSX.utils.encode_cell({ r, c })];
+        if (!cell) continue;
+        const rawVal = cell.w != null ? cell.w : (cell.v != null ? cell.v : '');
+        // 制表符会把单元格切成两段，换行会破坏「一行一记录」，统一压成空格
+        const value = String(rawVal).replace(/[\r\n\t]+/g, ' ').trim();
+        if (!value) continue;
+        cells.push(`${XLSX.utils.encode_col(c)}${r + 1}=${value}`);
+      }
+      if (cells.length) out.push(`[/${name}/row[${r + 1}]] ${cells.join('\t')}`);
+    }
+  }
+  return out.join('\n');
+}
+
+function looksLikeOle2(buf) {
+  return buf.length > 8 && buf.readUInt32BE(0) === 0xd0cf11e0 && buf.readUInt32BE(4) === 0xa1b11ae1;
+}
+
+function looksLikeZip(buf) {
+  return buf.length > 4 && buf.readUInt32LE(0) === 0x04034b50;
+}
+
+async function extractXlsText(file) {
+  const buf = await readFile(file);
+  const head = buf.subarray(0, 512).toString('latin1').trimStart().slice(0, 5).toLowerCase();
+  // 只把确定是「表格容器」的文件交给 SheetJS：OLE2(BIFF8)、zip(改名成 .xls 的 xlsx)、SpreadsheetML XML。
+  // 其它情况返回 null，交给调用方回退 officecli，避免把奇怪文件静默读成空。
+  const known = looksLikeOle2(buf) || looksLikeZip(buf) || head === '<?xml' || head === '<html' || head.startsWith('<?xml');
+  if (!known) return null;
+  const text = cleanOfficeText(xlsToAnnotatedText(buf));
+  return text.trim() ? text : null;
+}
+
 async function extractOffice(file, kind) {
   const ext = path.extname(file).toLowerCase();
   if (['.txt', '.md', '.csv'].includes(ext)) return (await readFile(file, 'utf8')).slice(0, 2000000);
@@ -362,6 +428,15 @@ async function extractOffice(file, kind) {
       const text = cleanOfficeText(await extractDocxText(file));
       if (text.trim()) return text;
     } catch {}
+  }
+  // 老版 Excel 走原生解析：officecli 不支持 .xls，直接交给它必然失败
+  if (ext === '.xls') {
+    try {
+      const text = await extractXlsText(file);
+      if (text) return text;
+    } catch (error) {
+      throw new Error(`读取 .xls 失败：${error.message}（可先用 Excel/WPS 另存为 .xlsx 后重试）`);
+    }
   }
   if (ext === '.doc') {
     throw new Error('不支持旧版 .doc 格式，请用 Word 另存为 .docx 后重新导入');

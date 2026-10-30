@@ -1,6 +1,6 @@
 {
   "name": "weak-current-quote-workbench",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "description": "本地运行的弱电工程智能报价工作台",
   "private": true,
   "main": "electron-main.cjs",
@@ -14,7 +14,8 @@
   "dependencies": {
     "@napi-rs/canvas": "^1.0.13",
     "@officecli/officecli": "1.0.159",
-    "pdfjs-dist": "^4.10.38"
+    "pdfjs-dist": "^4.10.38",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "electron": "45.1.0",
