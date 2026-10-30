@@ -160,13 +160,20 @@ function feeBreakdown(){
   return groups;
 }
 function cnNum(n){const d='零一二三四五六七八九';if(n<=10)return n===10?'十':d[n];if(n<20)return '十'+d[n%10];return d[Math.floor(n/10)]+'十'+(n%10?d[n%10]:'');}
+const PAPER_COLS_STD='<colgroup><col style="width:6%"><col style="width:24%"><col style="width:26%"><col style="width:6%"><col style="width:8%"><col style="width:13%"><col style="width:17%"></colgroup>';
+const PAPER_COLS_SPLIT='<colgroup><col style="width:5%"><col style="width:20%"><col style="width:22%"><col style="width:5%"><col style="width:7%"><col style="width:11%"><col style="width:14%"><col style="width:16%"></colgroup>';
+function paperHead(){
+  const suffix=project.quoteTemplate==='split'?' · 分项报价表':'';
+  return `<div class="paper-company">${escapeHtml(project.companyName)}</div><h1>${escapeHtml(project.projectName||'弱电工程报价单')}${suffix}</h1><div class="paper-contact">联系人：${escapeHtml(project.contact)}</div>`;
+}
 function paperMeta(){
-  return `<div class="paper-company">${escapeHtml(project.companyName)}</div><div class="paper-contact">联系人：${escapeHtml(project.contact)}</div><table class="paper-meta"><tr><td class="label">客户名称</td><td>${escapeHtml(project.customerName)}</td><td class="label">项目名称</td><td>${escapeHtml(project.projectName)}</td></tr><tr><td class="label">报价日期</td><td>${escapeHtml(project.quoteDate)}</td><td class="label">有效期</td><td>${project.validDays}天</td></tr></table>`;
+  return `<table class="paper-meta"><tr><td class="label">客户名称</td><td>${escapeHtml(project.customerName)}</td><td class="label">项目名称</td><td>${escapeHtml(project.projectName)}</td></tr><tr><td class="label">报价日期</td><td>${escapeHtml(project.quoteDate)}</td><td class="label">有效期</td><td>${project.validDays}天</td></tr></table>`;
 }
 function paperTotals(c){
-  const rate=project.taxRate||0;
-  if(project.taxMode==='inclusive')return `<tr class="paper-total"><td colspan="6">报价合计（含税 · ${escapeHtml(project.invoiceType)}）</td><td class="num">${money(c.total)}</td></tr><tr class="paper-total"><td colspan="6">其中税额（已含 ${rate}%）</td><td class="num">${money(c.tax)}</td></tr>`;
-  return `<tr class="paper-total"><td colspan="6">税前合计</td><td class="num">${money(c.base)}</td></tr><tr class="paper-total"><td colspan="6">税额（另加 ${rate}%）</td><td class="num">${money(c.tax)}</td></tr><tr class="paper-total"><td colspan="6">价税合计（${escapeHtml(project.invoiceType)}）</td><td class="num">${money(c.total)}</td></tr>`;
+  const rate=project.taxRate||0, split=project.quoteTemplate==='split';
+  const span=6, tail=split?'<td></td>':'';
+  if(project.taxMode==='inclusive')return `<tr class="paper-grand"><td colspan="${span}">报价合计（含税 · ${escapeHtml(project.invoiceType)}）</td><td class="num">${money(c.total)}</td>${tail}</tr><tr class="paper-total"><td colspan="${span}">其中税额（已含 ${rate}%）</td><td class="num">${money(c.tax)}</td>${tail}</tr>`;
+  return `<tr class="paper-total"><td colspan="${span}">税前合计</td><td class="num">${money(c.base)}</td>${tail}</tr><tr class="paper-total"><td colspan="${span}">税额（另加 ${rate}%）</td><td class="num">${money(c.tax)}</td>${tail}</tr><tr class="paper-grand"><td colspan="${span}">价税合计（${escapeHtml(project.invoiceType)}）</td><td class="num">${money(c.total)}</td>${tail}</tr>`;
 }
 function paperTail(c){
   return `<div class="paper-upper">人民币（大写）：${cnUpperMoney(c.total)}</div><div class="paper-notes"><strong>报价说明</strong><br>${escapeHtml(project.quoteNotes).replace(/\n/g,'<br>')}</div><div class="paper-sign"><div>客户确认（签字/盖章）：<br><br>确认日期：&nbsp;&nbsp;&nbsp;&nbsp;年&nbsp;&nbsp;月&nbsp;&nbsp;日</div><div>报价单位：${escapeHtml(project.companyName)}<br><br>经办人：${escapeHtml(project.contact)}</div></div>`;
@@ -181,7 +188,7 @@ function standardPaper(c){
     const sub=list.reduce((s,x)=>s+(+x.qty||0)*(+x.price||0),0);
     rows+=`<tr class="paper-subtotal"><td colspan="6">小计 · ${escapeHtml(cat)}</td><td class="num">${money(sub)}</td></tr>`;
   });
-  return `<div class="paper"><h1>${escapeHtml(project.projectName||'弱电工程报价单')}</h1>${paperMeta()}<table class="paper-table"><thead><tr><th>序号</th><th>设备/项目名称</th><th>型号及规格</th><th>单位</th><th>数量</th><th>单价（元）</th><th>合价（元）</th></tr></thead><tbody>${rows}${paperTotals(c)}</tbody></table>${paperTail(c)}</div>`;
+  return `<div class="paper">${paperHead()}${paperMeta()}<table class="paper-table">${PAPER_COLS_STD}<thead><tr><th>序号</th><th>设备/项目名称</th><th>型号及规格</th><th>单位</th><th>数量</th><th>单价（元）</th><th>合价（元）</th></tr></thead><tbody>${rows}${paperTotals(c)}</tbody></table>${paperTail(c)}</div>`;
 }
 function splitPaper(c){
   const groups=feeBreakdown();
@@ -193,7 +200,7 @@ function splitPaper(c){
     rows+=`<tr class="paper-subtotal"><td colspan="6">小计 · ${g}</td><td class="num">${money(groups[g])}</td><td></td></tr>`;
     summaryRows+=`<tr><td>${g}</td><td class="num">${money(groups[g])}</td><td class="num">${c.base?((groups[g]/c.base*100).toFixed(1)+'%'):'0%'}</td><td>${FEE_NOTES[g]||''}</td></tr>`;
   });
-  return `<div class="paper"><h1>${escapeHtml(project.projectName||'弱电工程报价单')} · 分项报价表</h1>${paperMeta()}<table class="paper-table"><thead><tr><th>序号</th><th>设备/项目名称</th><th>型号及规格</th><th>单位</th><th>数量</th><th>单价（元）</th><th>合价（元）</th><th>备注</th></tr></thead><tbody>${rows}${paperTotals(c)}</tbody></table><table class="paper-summary"><thead><tr><th>费用分类</th><th>金额（元）</th><th>占比</th><th>说明</th></tr></thead><tbody>${summaryRows}<tr class="paper-total"><td>合计</td><td class="num">${money(c.base)}</td><td class="num">100%</td><td>${project.taxMode==='inclusive'?'含税合计':'税前合计'}</td></tr></tbody></table>${paperTail(c)}</div>`;
+  return `<div class="paper">${paperHead()}${paperMeta()}<table class="paper-table">${PAPER_COLS_SPLIT}<thead><tr><th>序号</th><th>设备/项目名称</th><th>型号及规格</th><th>单位</th><th>数量</th><th>单价（元）</th><th>合价（元）</th><th>备注</th></tr></thead><tbody>${rows}${paperTotals(c)}</tbody></table><table class="paper-summary"><thead><tr><th>费用分类</th><th>金额（元）</th><th>占比</th><th>说明</th></tr></thead><tbody>${summaryRows}<tr class="paper-total"><td>合计</td><td class="num">${money(c.base)}</td><td class="num">100%</td><td>${project.taxMode==='inclusive'?'含税合计':'税前合计'}</td></tr></tbody></table>${paperTail(c)}</div>`;
 }
 function quotePaper(){
   const c=compute();
@@ -419,73 +426,148 @@ const xlCell=(v,style)=>`<Cell${style?` ss:StyleID="${style}"`:''}><Data ss:Type
 const xlNum=(v,style)=>`<Cell${style?` ss:StyleID="${style}"`:''}><Data ss:Type="Number">${+v||0}</Data></Cell>`;
 const xlFormula=(formula,value,style)=>`<Cell${style?` ss:StyleID="${style}"`:''} ss:Formula="${escapeXml(formula)}"><Data ss:Type="Number">${+value||0}</Data></Cell>`;
 const xlMerge=(text,span,style)=>`<Row><Cell ss:MergeAcross="${span-1}"${style?` ss:StyleID="${style}"`:''}><Data ss:Type="String">${escapeXml(text)}</Data></Cell></Row>`;
-const xlStyles=`<Styles><Style ss:ID="Default"><Alignment ss:Vertical="Center"/><Font ss:FontName="Microsoft YaHei" ss:Size="10"/></Style><Style ss:ID="Title"><Alignment ss:Horizontal="Center"/><Font ss:FontName="Microsoft YaHei" ss:Size="18" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#173F68" ss:Pattern="Solid"/></Style><Style ss:ID="Head"><Alignment ss:Horizontal="Center"/><Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#173F68" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1"/><Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style><Style ss:ID="Section"><Alignment ss:Horizontal="Left"/><Font ss:Bold="1" ss:Color="#173F68"/><Interior ss:Color="#DFEAF4" ss:Pattern="Solid"/></Style><Style ss:ID="Label"><Font ss:Bold="1"/><Interior ss:Color="#DFEAF4" ss:Pattern="Solid"/></Style><Style ss:ID="Money"><NumberFormat ss:Format="¥#,##0.00"/></Style><Style ss:ID="Percent"><NumberFormat ss:Format="0.0%"/></Style><Style ss:ID="Total"><Font ss:Bold="1"/><Interior ss:Color="#DFEAF4" ss:Pattern="Solid"/><NumberFormat ss:Format="¥#,##0.00"/></Style><Style ss:ID="Note"><Alignment ss:WrapText="1"/><Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/></Style></Styles>`;
+const xlMergeH=(text,span,style,height)=>`<Row ss:Height="${height}"><Cell ss:MergeAcross="${span-1}"${style?` ss:StyleID="${style}"`:''}><Data ss:Type="String">${escapeXml(text)}</Data></Cell></Row>`;
+const xlMetaCell=(text,style,span)=>`<Cell${span>1?` ss:MergeAcross="${span-1}"`:''} ss:StyleID="${style}"><Data ss:Type="String">${escapeXml(text==null?'':text)}</Data></Cell>`;
+
+/* 全表细边框：报价单所有表格单元格统一 1 磅连续实线，保证打印出来是标准表格 */
+const XL_BORDER='<Borders>'+
+  '<Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#6B7A8C"/>'+
+  '<Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#6B7A8C"/>'+
+  '<Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#6B7A8C"/>'+
+  '<Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#6B7A8C"/>'+
+  '</Borders>';
+const XL_STYLE=(id,body)=>`<Style ss:ID="${id}">${body}</Style>`;
+const xlStyles=`<Styles>
+<Style ss:ID="Default"><Alignment ss:Vertical="Center"/><Font ss:FontName="宋体" ss:Size="10"/></Style>`
++XL_STYLE('Company','<Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="宋体" ss:Size="16" ss:Bold="1" ss:Color="#0B1F44"/>')
++XL_STYLE('Title','<Alignment ss:Horizontal="Center" ss:Vertical="Center"/><Font ss:FontName="宋体" ss:Size="20" ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0B1F44" ss:Pattern="Solid"/>')
++XL_STYLE('MetaLabel','<Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>'+XL_BORDER+'<Font ss:Bold="1" ss:Color="#0B1F44"/><Interior ss:Color="#DCE8F8" ss:Pattern="Solid"/>')
++XL_STYLE('MetaValue','<Alignment ss:Vertical="Center" ss:WrapText="1"/>'+XL_BORDER+'<Font/>')
++XL_STYLE('Head','<Alignment ss:Horizontal="Center" ss:Vertical="Center" ss:WrapText="1"/>'+XL_BORDER+'<Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0B1F44" ss:Pattern="Solid"/>')
++XL_STYLE('Section','<Alignment ss:Vertical="Center"/>'+XL_BORDER+'<Font ss:Bold="1" ss:Color="#0B1F44"/><Interior ss:Color="#DCE8F8" ss:Pattern="Solid"/>')
++XL_STYLE('C','<Alignment ss:Vertical="Center" ss:WrapText="1"/>'+XL_BORDER)
++XL_STYLE('CC','<Alignment ss:Horizontal="Center" ss:Vertical="Center"/>'+XL_BORDER)
++XL_STYLE('CN','<Alignment ss:Horizontal="Right" ss:Vertical="Center"/>'+XL_BORDER)
++XL_STYLE('Money','<Alignment ss:Horizontal="Right" ss:Vertical="Center"/>'+XL_BORDER+'<NumberFormat ss:Format="#,##0.00"/>')
++XL_STYLE('SubLabel','<Alignment ss:Horizontal="Right" ss:Vertical="Center"/>'+XL_BORDER+'<Font ss:Bold="1"/><Interior ss:Color="#F0F5FC" ss:Pattern="Solid"/>')
++XL_STYLE('SubMoney','<Alignment ss:Horizontal="Right" ss:Vertical="Center"/>'+XL_BORDER+'<Font ss:Bold="1"/><Interior ss:Color="#F0F5FC" ss:Pattern="Solid"/><NumberFormat ss:Format="#,##0.00"/>')
++XL_STYLE('TotalLabel','<Alignment ss:Horizontal="Right" ss:Vertical="Center"/>'+XL_BORDER+'<Font ss:Bold="1" ss:Color="#0B1F44"/><Interior ss:Color="#EAF2FF" ss:Pattern="Solid"/>')
++XL_STYLE('TotalMoney','<Alignment ss:Horizontal="Right" ss:Vertical="Center"/>'+XL_BORDER+'<Font ss:Bold="1" ss:Color="#0B1F44"/><Interior ss:Color="#EAF2FF" ss:Pattern="Solid"/><NumberFormat ss:Format="#,##0.00"/>')
++XL_STYLE('GrandLabel','<Alignment ss:Horizontal="Right" ss:Vertical="Center"/>'+XL_BORDER+'<Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0B1F44" ss:Pattern="Solid"/>')
++XL_STYLE('GrandMoney','<Alignment ss:Horizontal="Right" ss:Vertical="Center"/>'+XL_BORDER+'<Font ss:Bold="1" ss:Size="11" ss:Color="#FFFFFF"/><Interior ss:Color="#0B1F44" ss:Pattern="Solid"/><NumberFormat ss:Format="#,##0.00"/>')
++XL_STYLE('Upper','<Alignment ss:Vertical="Center"/><Font ss:Bold="1" ss:Size="11"/>')
++XL_STYLE('NoteTitle','<Alignment ss:Vertical="Center"/>'+XL_BORDER+'<Font ss:Bold="1"/><Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/>')
++XL_STYLE('Note','<Alignment ss:Vertical="Center" ss:WrapText="1"/>'+XL_BORDER+'<Font ss:Size="9" ss:Color="#334155"/>')
++XL_STYLE('Sign','<Alignment ss:Vertical="Top" ss:WrapText="1"/><Font ss:Size="10"/>')
++XL_STYLE('SummaryHead','<Alignment ss:Horizontal="Center" ss:Vertical="Center"/>'+XL_BORDER+'<Font ss:Bold="1" ss:Color="#FFFFFF"/><Interior ss:Color="#0B1F44" ss:Pattern="Solid"/>')
++XL_STYLE('Percent','<Alignment ss:Horizontal="Right" ss:Vertical="Center"/>'+XL_BORDER+'<NumberFormat ss:Format="0.0%"/>')
++'</Styles>';
+
+/* 打印设置：A4、纵向/横向、按页宽缩放、水平居中、每页重复表头、页脚页码 */
+function xlSheetOptions(opts){
+  const o=opts||{};
+  return `<WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">`
+  +`<PageSetup><Layout x:Orientation="${o.landscape?'Landscape':'Portrait'}" x:CenterHorizontal="1"/>`
+  +`<Header x:Margin="0.25" x:Data="${escapeXml(o.header||'')}"/>`
+  +`<Footer x:Margin="0.25" x:Data="${escapeXml(o.footer||'')}"/>`
+  +`<PageMargins x:Bottom="0.5" x:Left="0.4" x:Right="0.4" x:Top="0.5"/></PageSetup>`
+  +`<FitToPage/><Print><ValidPrinterInfo/><PaperSizeIndex>9</PaperSizeIndex><FitWidth>1</FitWidth><FitHeight>0</FitHeight></Print>`
+  +`</WorksheetOptions>`;
+}
+function xlPrintTitles(sheet,row){return `<Names><NamedRange ss:Name="Print_Titles" ss:RefersTo="='${sheet}'!R${row}"/></Names>`;}
+function xlFooter(left){return `&L${left}&R第 &P 页 / 共 &N 页`;}
+
 function buildStandardWorkbook(){
-  const c=compute();
+  const c=compute(),rate=+project.taxRate||0;
   const cats=[...new Set(project.items.map(x=>x.category||'其他'))];
   const rows=[],subRefs=[];let idx=0,letter=0;
-  rows.push(xlMerge(project.projectName||'弱电工程报价单',7,'Title'));
-  rows.push(xlMerge(`${project.companyName}　联系人：${project.contact}`,7));
-  rows.push(`<Row>${xlCell('客户名称','Label')}<Cell ss:MergeAcross="1"><Data ss:Type="String">${escapeXml(project.customerName)}</Data></Cell>${xlCell('项目名称','Label')}<Cell ss:MergeAcross="2"><Data ss:Type="String">${escapeXml(project.projectName)}</Data></Cell></Row>`);
-  rows.push(`<Row>${xlCell('报价日期','Label')}<Cell ss:MergeAcross="1"><Data ss:Type="String">${escapeXml(project.quoteDate)}</Data></Cell>${xlCell('有效期','Label')}<Cell ss:MergeAcross="2"><Data ss:Type="String">${project.validDays}天</Data></Cell></Row>`);
-  rows.push(`<Row>${xlCell('序号','Head')}${xlCell('设备/项目名称','Head')}${xlCell('型号及规格','Head')}${xlCell('单位','Head')}${xlCell('数量','Head')}${xlCell('单价（元）','Head')}${xlCell('合价（元）','Head')}</Row>`);
+  rows.push(xlMergeH(project.companyName||'',7,'Company',26));
+  rows.push(xlMergeH(project.projectName||'弱电工程报价单',7,'Title',38));
+  rows.push(`<Row ss:Height="22">${xlMetaCell('客户名称','MetaLabel',1)}${xlMetaCell(project.customerName,'MetaValue',2)}${xlMetaCell('项目名称','MetaLabel',1)}${xlMetaCell(project.projectName,'MetaValue',3)}</Row>`);
+  rows.push(`<Row ss:Height="22">${xlMetaCell('报价日期','MetaLabel',1)}${xlMetaCell(project.quoteDate,'MetaValue',2)}${xlMetaCell('有效期','MetaLabel',1)}${xlMetaCell(`${project.validDays}天`,'MetaValue',3)}</Row>`);
+  rows.push(`<Row ss:Height="28">${xlCell('序号','Head')}${xlCell('设备/项目名称','Head')}${xlCell('型号及规格','Head')}${xlCell('单位','Head')}${xlCell('数量','Head')}${xlCell('单价（元）','Head')}${xlCell('合价（元）','Head')}</Row>`);
   cats.forEach(cat=>{
     const list=project.items.filter(x=>(x.category||'其他')===cat);
-    rows.push(xlMerge(`${cnNum(++letter)}、${cat}`,7,'Section'));
-    const start=rows.length+1;
-    list.forEach(x=>{idx++;rows.push(`<Row>${xlNum(idx)}${xlCell(x.name)}${xlCell(x.spec)}${xlCell(x.unit)}${xlNum(x.qty)}${xlNum(x.price,'Money')}${xlFormula(`E${rows.length+1}*F${rows.length+1}`,x.qty*x.price,'Money')}</Row>`);});
+    rows.push(xlMergeH(`${cnNum(++letter)}、${cat}`,7,'Section',22));
+    const startRow=rows.length+1;
+    list.forEach(x=>{
+      idx++;
+      rows.push(`<Row ss:Height="22">${xlNum(idx,'CC')}${xlCell(x.name,'C')}${xlCell(x.spec,'C')}${xlCell(x.unit,'CC')}${xlNum(x.qty,'CN')}${xlNum(x.price,'Money')}${xlFormula('=RC[-2]*RC[-1]',(+x.qty||0)*(+x.price||0),'Money')}</Row>`);
+    });
+    const lastRow=rows.length;
     const sub=list.reduce((s,x)=>s+(+x.qty||0)*(+x.price||0),0);
     subRefs.push(rows.length+1);
-    rows.push(`<Row><Cell ss:MergeAcross="5" ss:StyleID="Label"><Data ss:Type="String">小计 · ${escapeXml(cat)}</Data></Cell>${xlFormula(`SUM(G${start}:G${rows.length})`,sub,'Total')}</Row>`);
+    rows.push(`<Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="SubLabel"><Data ss:Type="String">小计 · ${escapeXml(cat)}</Data></Cell>${xlFormula(`=SUM(R${startRow}C7:R${lastRow}C7)`,sub,'SubMoney')}</Row>`);
   });
-  const rate=+project.taxRate||0;
   const preRow=rows.length+1;
-  rows.push(`<Row><Cell ss:MergeAcross="5" ss:StyleID="Label"><Data ss:Type="String">${project.taxMode==='inclusive'?'报价合计（含税）':'税前合计'}</Data></Cell>${xlFormula(subRefs.map(r=>`G${r}`).join('+'),c.base,'Total')}</Row>`);
-  const taxRow=rows.length+1;
-  rows.push(`<Row><Cell ss:MergeAcross="5" ss:StyleID="Label"><Data ss:Type="String">${project.taxMode==='inclusive'?`其中税额（已含 ${rate}%）`:`税额（另加 ${rate}%）`}</Data></Cell>${xlFormula(project.taxMode==='inclusive'?`G${preRow}*${rate}/(100+${rate})`:`G${preRow}*${rate}/100`,c.tax,'Total')}</Row>`);
-  if(project.taxMode!=='inclusive')rows.push(`<Row><Cell ss:MergeAcross="5" ss:StyleID="Label"><Data ss:Type="String">价税合计（${escapeXml(project.invoiceType)}）</Data></Cell>${xlFormula(`G${preRow}+G${taxRow}`,c.total,'Total')}</Row>`);
-  rows.push(xlMerge(`人民币（大写）：${cnUpperMoney(c.total)}`,7));
-  rows.push(xlMerge('报价说明',7,'Label'));
-  project.quoteNotes.split('\n').filter(Boolean).forEach(n=>rows.push(`<Row ss:Height="24"><Cell ss:MergeAcross="6" ss:StyleID="Note"><Data ss:Type="String">${escapeXml(n)}</Data></Cell></Row>`));
-  return `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">${xlStyles}<Worksheet ss:Name="报价单"><Table><Column ss:Width="42"/><Column ss:Width="150"/><Column ss:Width="210"/><Column ss:Width="50"/><Column ss:Width="55"/><Column ss:Width="80"/><Column ss:Width="90"/>${rows.join('')}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel" xmlns:x="urn:schemas-microsoft-com:office:excel"><PageSetup><Layout x:Orientation="Portrait"/><Header x:Margin="0"/><Footer x:Margin="0.3"/></PageSetup><FitToPage/><Print><ValidPrinterInfo/><PaperSizeIndex ss:Index="9"/><Scale>85</Scale></Print></WorksheetOptions></Worksheet></Workbook>`;
+  if(project.taxMode==='inclusive'){
+    rows.push(`<Row ss:Height="26"><Cell ss:MergeAcross="5" ss:StyleID="GrandLabel"><Data ss:Type="String">报价合计（含税 · ${escapeXml(project.invoiceType)}）</Data></Cell>${xlFormula(`=${subRefs.map(r=>`R${r}C7`).join('+')}`,c.total,'GrandMoney')}</Row>`);
+    rows.push(`<Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="TotalLabel"><Data ss:Type="String">其中税额（已含 ${rate}%）</Data></Cell>${xlFormula(`=R${preRow}C7*${rate}/(100+${rate})`,c.tax,'TotalMoney')}</Row>`);
+  }else{
+    rows.push(`<Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="TotalLabel"><Data ss:Type="String">税前合计</Data></Cell>${xlFormula(`=${subRefs.map(r=>`R${r}C7`).join('+')}`,c.base,'TotalMoney')}</Row>`);
+    const taxRow=rows.length+1;
+    rows.push(`<Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="TotalLabel"><Data ss:Type="String">税额（另加 ${rate}%）</Data></Cell>${xlFormula(`=R${preRow}C7*${rate}/100`,c.tax,'TotalMoney')}</Row>`);
+    rows.push(`<Row ss:Height="26"><Cell ss:MergeAcross="5" ss:StyleID="GrandLabel"><Data ss:Type="String">价税合计（${escapeXml(project.invoiceType)}）</Data></Cell>${xlFormula(`=R${preRow}C7+R${taxRow}C7`,c.total,'GrandMoney')}</Row>`);
+  }
+  rows.push(xlMergeH(`人民币（大写）：${cnUpperMoney(c.total)}`,7,'Upper',24));
+  rows.push(xlMergeH('报价说明',7,'NoteTitle',22));
+  project.quoteNotes.split('\n').filter(Boolean).forEach(n=>rows.push(`<Row ss:Height="20"><Cell ss:MergeAcross="6" ss:StyleID="Note"><Data ss:Type="String">${escapeXml(n)}</Data></Cell></Row>`));
+  rows.push(`<Row ss:Height="14"><Cell ss:MergeAcross="6"/></Row>`);
+  rows.push(`<Row ss:Height="26"><Cell ss:MergeAcross="3" ss:StyleID="Sign"><Data ss:Type="String">客户确认（签字/盖章）：</Data></Cell><Cell ss:MergeAcross="2" ss:StyleID="Sign"><Data ss:Type="String">报价单位：${escapeXml(project.companyName)}</Data></Cell></Row>`);
+  rows.push(`<Row ss:Height="26"><Cell ss:MergeAcross="3" ss:StyleID="Sign"><Data ss:Type="String">确认日期：          年      月      日</Data></Cell><Cell ss:MergeAcross="2" ss:StyleID="Sign"><Data ss:Type="String">经办人：${escapeXml(project.contact)}</Data></Cell></Row>`);
+  const opts=xlSheetOptions({header:'&C&"宋体,粗体"&10工程报价单',footer:xlFooter(project.projectName||'')});
+  return `<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet" xmlns:x="urn:schemas-microsoft-com:office:excel">${xlStyles}<Worksheet ss:Name="报价单"><Table ss:DefaultRowHeight="18"><Column ss:Width="32"/><Column ss:Width="120"/><Column ss:Width="175"/><Column ss:Width="34"/><Column ss:Width="40"/><Column ss:Width="70"/><Column ss:Width="82"/>${rows.join('')}</Table>${xlPrintTitles('报价单',5)}${opts}</Worksheet></Workbook>`;
 }
+
 function buildSplitWorkbook(){
-  const c=compute(),groups=feeBreakdown();
+  const c=compute(),rate=+project.taxRate||0,groups=feeBreakdown();
   const rows=[],subRefs={};let idx=0,letter=0;
-  rows.push(xlMerge(`${project.projectName||'弱电工程报价单'} · 分项报价表`,8,'Title'));
-  rows.push(xlMerge(`${project.companyName}　联系人：${project.contact}`,8));
-  rows.push(`<Row>${xlCell('客户名称','Label')}<Cell ss:MergeAcross="1"><Data ss:Type="String">${escapeXml(project.customerName)}</Data></Cell>${xlCell('项目名称','Label')}<Cell ss:MergeAcross="2"><Data ss:Type="String">${escapeXml(project.projectName)}</Data></Cell></Row>`);
-  rows.push(`<Row>${xlCell('报价日期','Label')}<Cell ss:MergeAcross="1"><Data ss:Type="String">${escapeXml(project.quoteDate)}</Data></Cell>${xlCell('有效期','Label')}<Cell ss:MergeAcross="2"><Data ss:Type="String">${project.validDays}天</Data></Cell></Row>`);
-  rows.push(`<Row>${xlCell('序号','Head')}${xlCell('设备/项目名称','Head')}${xlCell('型号及规格','Head')}${xlCell('单位','Head')}${xlCell('数量','Head')}${xlCell('单价（元）','Head')}${xlCell('合价（元）','Head')}${xlCell('备注','Head')}</Row>`);
+  rows.push(xlMergeH(project.companyName||'',8,'Company',26));
+  rows.push(xlMergeH(`${project.projectName||'弱电工程报价单'} · 分项报价表`,8,'Title',38));
+  rows.push(`<Row ss:Height="22">${xlMetaCell('客户名称','MetaLabel',1)}${xlMetaCell(project.customerName,'MetaValue',2)}${xlMetaCell('项目名称','MetaLabel',1)}${xlMetaCell(project.projectName,'MetaValue',4)}</Row>`);
+  rows.push(`<Row ss:Height="22">${xlMetaCell('报价日期','MetaLabel',1)}${xlMetaCell(project.quoteDate,'MetaValue',2)}${xlMetaCell('有效期','MetaLabel',1)}${xlMetaCell(`${project.validDays}天`,'MetaValue',4)}</Row>`);
+  rows.push(`<Row ss:Height="28">${xlCell('序号','Head')}${xlCell('设备/项目名称','Head')}${xlCell('型号及规格','Head')}${xlCell('单位','Head')}${xlCell('数量','Head')}${xlCell('单价（元）','Head')}${xlCell('合价（元）','Head')}${xlCell('备注','Head')}</Row>`);
   FEE_ORDER.forEach(g=>{
     const list=project.items.filter(x=>feeGroup(x)===g);if(!list.length)return;
-    rows.push(xlMerge(`${cnNum(++letter)}、${g}${FEE_NOTES[g]?`（${FEE_NOTES[g]}）`:''}`,8,'Section'));
-    const start=rows.length+1;
-    list.forEach(x=>{idx++;rows.push(`<Row>${xlNum(idx)}${xlCell(x.name)}${xlCell(x.spec)}${xlCell(x.unit)}${xlNum(x.qty)}${xlNum(x.price,'Money')}${xlFormula(`E${rows.length+1}*F${rows.length+1}`,x.qty*x.price,'Money')}${xlCell(x.note||'')}</Row>`);});
+    rows.push(xlMergeH(`${cnNum(++letter)}、${g}${FEE_NOTES[g]?`（${FEE_NOTES[g]}）`:''}`,8,'Section',22));
+    const startRow=rows.length+1;
+    list.forEach(x=>{
+      idx++;
+      rows.push(`<Row ss:Height="22">${xlNum(idx,'CC')}${xlCell(x.name,'C')}${xlCell(x.spec,'C')}${xlCell(x.unit,'CC')}${xlNum(x.qty,'CN')}${xlNum(x.price,'Money')}${xlFormula('=RC[-2]*RC[-1]',(+x.qty||0)*(+x.price||0),'Money')}${xlCell(x.note||'','C')}</Row>`);
+    });
+    const lastRow=rows.length;
     subRefs[g]=rows.length+1;
-    rows.push(`<Row><Cell ss:MergeAcross="5" ss:StyleID="Label"><Data ss:Type="String">小计 · ${g}</Data></Cell>${xlFormula(`SUM(G${start}:G${rows.length})`,groups[g],'Total')}<Cell/></Row>`);
+    rows.push(`<Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="SubLabel"><Data ss:Type="String">小计 · ${escapeXml(g)}</Data></Cell>${xlFormula(`=SUM(R${startRow}C7:R${lastRow}C7)`,groups[g],'SubMoney')}<Cell ss:StyleID="SubLabel"><Data ss:Type="String"></Data></Cell></Row>`);
   });
-  const rate=+project.taxRate||0;
   const preRow=rows.length+1;
-  rows.push(`<Row><Cell ss:MergeAcross="5" ss:StyleID="Label"><Data ss:Type="String">${project.taxMode==='inclusive'?'报价合计（含税）':'税前合计'}</Data></Cell>${xlFormula(FEE_ORDER.filter(g=>subRefs[g]).map(g=>`G${subRefs[g]}`).join('+'),c.base,'Total')}<Cell/></Row>`);
-  const taxRow=rows.length+1;
-  rows.push(`<Row><Cell ss:MergeAcross="5" ss:StyleID="Label"><Data ss:Type="String">${project.taxMode==='inclusive'?`其中税额（已含 ${rate}%）`:`税额（另加 ${rate}%）`}</Data></Cell>${xlFormula(project.taxMode==='inclusive'?`G${preRow}*${rate}/(100+${rate})`:`G${preRow}*${rate}/100`,c.tax,'Total')}<Cell/></Row>`);
-  if(project.taxMode!=='inclusive')rows.push(`<Row><Cell ss:MergeAcross="5" ss:StyleID="Label"><Data ss:Type="String">价税合计（${escapeXml(project.invoiceType)}）</Data></Cell>${xlFormula(`G${preRow}+G${taxRow}`,c.total,'Total')}<Cell/></Row>`);
-  rows.push(xlMerge(`人民币（大写）：${cnUpperMoney(c.total)}`,8));
-  rows.push(xlMerge('报价说明',8,'Label'));
-  project.quoteNotes.split('\n').filter(Boolean).forEach(n=>rows.push(`<Row ss:Height="24"><Cell ss:MergeAcross="7" ss:StyleID="Note"><Data ss:Type="String">${escapeXml(n)}</Data></Cell></Row>`));
-  const summary=[];
-  summary.push(xlMerge('预算汇总表',4,'Title'));
-  summary.push(`<Row>${xlCell('费用分类','Head')}${xlCell('金额（元）','Head')}${xlCell('占比','Head')}${xlCell('说明','Head')}</Row>`);
+  if(project.taxMode==='inclusive'){
+    rows.push(`<Row ss:Height="26"><Cell ss:MergeAcross="5" ss:StyleID="GrandLabel"><Data ss:Type="String">报价合计（含税 · ${escapeXml(project.invoiceType)}）</Data></Cell>${xlFormula(`=${FEE_ORDER.filter(g=>subRefs[g]).map(g=>`R${subRefs[g]}C7`).join('+')}`,c.total,'GrandMoney')}<Cell ss:StyleID="GrandLabel"><Data ss:Type="String"></Data></Cell></Row>`);
+    rows.push(`<Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="TotalLabel"><Data ss:Type="String">其中税额（已含 ${rate}%）</Data></Cell>${xlFormula(`=R${preRow}C7*${rate}/(100+${rate})`,c.tax,'TotalMoney')}<Cell ss:StyleID="TotalLabel"><Data ss:Type="String"></Data></Cell></Row>`);
+  }else{
+    rows.push(`<Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="TotalLabel"><Data ss:Type="String">税前合计</Data></Cell>${xlFormula(`=${FEE_ORDER.filter(g=>subRefs[g]).map(g=>`R${subRefs[g]}C7`).join('+')}`,c.base,'TotalMoney')}<Cell ss:StyleID="TotalLabel"><Data ss:Type="String"></Data></Cell></Row>`);
+    const taxRow=rows.length+1;
+    rows.push(`<Row ss:Height="22"><Cell ss:MergeAcross="5" ss:StyleID="TotalLabel"><Data ss:Type="String">税额（另加 ${rate}%）</Data></Cell>${xlFormula(`=R${preRow}C7*${rate}/100`,c.tax,'TotalMoney')}<Cell ss:StyleID="TotalLabel"><Data ss:Type="String"></Data></Cell></Row>`);
+    rows.push(`<Row ss:Height="26"><Cell ss:MergeAcross="5" ss:StyleID="GrandLabel"><Data ss:Type="String">价税合计（${escapeXml(project.invoiceType)}）</Data></Cell>${xlFormula(`=R${preRow}C7+R${taxRow}C7`,c.total,'GrandMoney')}<Cell ss:StyleID="GrandLabel"><Data ss:Type="String"></Data></Cell></Row>`);
+  }
+  rows.push(xlMergeH(`人民币（大写）：${cnUpperMoney(c.total)}`,8,'Upper',24));
+  rows.push(xlMergeH('报价说明',8,'NoteTitle',22));
+  project.quoteNotes.split('\n').filter(Boolean).forEach(n=>rows.push(`<Row ss:Height="20"><Cell ss:MergeAcross="7" ss:StyleID="Note"><Data ss:Type="String">${escapeXml(n)}</Data></Cell></Row>`));
+  rows.push(`<Row ss:Height="14"><Cell ss:MergeAcross="7"/></Row>`);
+  rows.push(`<Row ss:Height="26"><Cell ss:MergeAcross="3" ss:StyleID="Sign"><Data ss:Type="String">客户确认（签字/盖章）：</Data></Cell><Cell ss:MergeAcross="3" ss:StyleID="Sign"><Data ss:Type="String">报价单位：${escapeXml(project.companyName)}</Data></Cell></Row>`);
+  rows.push(`<Row ss:Height="26"><Cell ss:MergeAcross="3" ss:StyleID="Sign"><Data ss:Type="String">确认日期：          年      月      日</Data></Cell><Cell ss:MergeAcross="3" ss:StyleID="Sign"><Data ss:Type="String">经办人：${escapeXml(project.contact)}</Data></Cell></Row>`);
   const present=FEE_ORDER.filter(g=>subRefs[g]);
-  const totalSummaryRow=3+present.length;
+  const summary=[];
+  summary.push(xlMergeH('预算汇总表',4,'Title',32));
+  summary.push(`<Row ss:Height="26">${xlCell('费用分类','SummaryHead')}${xlCell('金额（元）','SummaryHead')}${xlCell('占比','SummaryHead')}${xlCell('说明','SummaryHead')}</Row>`);
+  const totalRow=3+present.length;
   present.forEach(g=>{
     const r=summary.length+1;
-    summary.push(`<Row>${xlCell(g)}${xlFormula(`'报价单'!G${subRefs[g]}`,groups[g],'Money')}${xlFormula(`B${r}/$B$${totalSummaryRow}`,c.base?groups[g]/c.base:0,'Percent')}${xlCell(FEE_NOTES[g]||'')}</Row>`);
+    summary.push(`<Row ss:Height="22">${xlCell(g,'C')}${xlFormula(`='报价单'!R${subRefs[g]}C7`,groups[g],'Money')}${xlFormula(`=R${r}C2/R${totalRow}C2`,c.base?groups[g]/c.base:0,'Percent')}${xlCell(FEE_NOTES[g]||'','C')}</Row>`);
   });
-  summary.push(`<Row>${xlCell('合计','Label')}${xlFormula(`SUM(B3:B${2+present.length})`,c.base,'Total')}${xlFormula(`B${totalSummaryRow}/B${totalSummaryRow}`,1,'Percent')}${xlCell(project.taxMode==='inclusive'?'含税合计':'税前合计')}</Row>`);
-  summary.push(xlMerge('注：占比按税前合计计算；金额列引用「报价单」小计，修改清单后自动更新。',4,'Note'));
-  return `<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">${xlStyles}<Worksheet ss:Name="报价单"><Table><Column ss:Width="42"/><Column ss:Width="150"/><Column ss:Width="210"/><Column ss:Width="50"/><Column ss:Width="55"/><Column ss:Width="80"/><Column ss:Width="90"/><Column ss:Width="170"/>${rows.join('')}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel" xmlns:x="urn:schemas-microsoft-com:office:excel"><PageSetup><Layout x:Orientation="Landscape"/><Header x:Margin="0"/><Footer x:Margin="0.3"/></PageSetup><FitToPage/><Print><ValidPrinterInfo/><PaperSizeIndex ss:Index="9"/><Scale>80</Scale></Print></WorksheetOptions></Worksheet><Worksheet ss:Name="预算汇总"><Table><Column ss:Width="110"/><Column ss:Width="110"/><Column ss:Width="70"/><Column ss:Width="260"/>${summary.join('')}</Table></Worksheet></Workbook>`;
+  summary.push(`<Row ss:Height="24">${xlCell('合计','TotalLabel')}${xlFormula(`=SUM(R3C2:R${2+present.length}C2)`,c.base,'TotalMoney')}${xlFormula('=1',1,'Percent')}${xlCell(project.taxMode==='inclusive'?'含税合计':'税前合计','TotalLabel')}</Row>`);
+  const opts=xlSheetOptions({landscape:true,header:'&C&"宋体,粗体"&10分项报价表',footer:xlFooter(project.projectName||'')});
+  const opts2=xlSheetOptions({header:'&C&"宋体,粗体"&10预算汇总表',footer:xlFooter(project.projectName||'')});
+  return `<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet" xmlns:x="urn:schemas-microsoft-com:office:excel">${xlStyles}<Worksheet ss:Name="报价单"><Table ss:DefaultRowHeight="18"><Column ss:Width="30"/><Column ss:Width="118"/><Column ss:Width="170"/><Column ss:Width="34"/><Column ss:Width="40"/><Column ss:Width="68"/><Column ss:Width="80"/><Column ss:Width="150"/>${rows.join('')}</Table>${xlPrintTitles('报价单',5)}${opts}</Worksheet><Worksheet ss:Name="预算汇总"><Table ss:DefaultRowHeight="18"><Column ss:Width="110"/><Column ss:Width="105"/><Column ss:Width="62"/><Column ss:Width="250"/>${summary.join('')}</Table>${opts2}</Worksheet></Workbook>`;
 }
 function exportExcel(){
   const xml=project.quoteTemplate==='split'?buildSplitWorkbook():buildStandardWorkbook();

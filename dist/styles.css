@@ -638,29 +638,35 @@ h1,h2,h3,h4,p{margin:0}
 @keyframes spin{to{transform:rotate(360deg)}}
 
 /* ============ 纸质报价单（业务输出 · 保持稳定） ============ */
+/* ============ 纸质报价单（业务输出 · 打印版式） ============ */
 .paper{
-  width:794px;min-height:1123px;margin:auto;background:#fff;padding:50px 45px;color:#1f2937;
-  box-shadow:0 5px 20px rgba(0,0,0,.1)
+  width:210mm;min-height:297mm;margin:auto;background:#fff;padding:12mm;color:#1f2937;
+  box-shadow:0 5px 20px rgba(0,0,0,.1);
+  -webkit-print-color-adjust:exact;print-color-adjust:exact;
 }
-.paper h1{text-align:center;color:#0B1F44;font-size:25px;margin:0 0 6px}
-.paper .paper-company{text-align:center;font-weight:700}
-.paper .paper-contact{text-align:center;font-size:11px;color:#64748b;margin:5px 0 20px}
-.paper-meta{width:100%;border-collapse:collapse;margin-bottom:15px}
-.paper-meta td{border:1px solid #9ba9b8;padding:8px;font-size:11px}
-.paper-meta td.label{background:#DCE8F8;font-weight:700;width:15%}
-.paper-table{width:100%;border-collapse:collapse}
-.paper-table th{background:#0B1F44;color:#fff;font-size:10px;padding:8px 6px;border:1px solid #0B1F44}
-.paper-table td{font-size:10px;padding:7px 6px;border:1px solid #acb7c2}
-.paper-table .num{text-align:right}
+.paper h1{
+  text-align:center;color:#fff;background:#0B1F44;font-size:20px;font-weight:700;
+  padding:10px 0;margin:4px 0 12px;letter-spacing:1px;
+}
+.paper .paper-company{text-align:center;font-weight:700;font-size:17px;color:#0B1F44;margin-top:2px}
+.paper .paper-contact{text-align:center;font-size:11px;color:#64748b;margin:4px 0 12px}
+.paper-meta{width:100%;border-collapse:collapse;margin-bottom:12px}
+.paper-meta td{border:1px solid #6B7A8C;padding:6px 8px;font-size:11px}
+.paper-meta td.label{background:#DCE8F8;font-weight:700;color:#0B1F44;width:12%;text-align:center}
+.paper-table{width:100%;border-collapse:collapse;table-layout:fixed}
+.paper-table th{background:#0B1F44;color:#fff;font-size:10px;padding:7px 5px;border:1px solid #0B1F44;font-weight:700}
+.paper-table td{font-size:10px;padding:6px 5px;border:1px solid #6B7A8C;vertical-align:middle;word-break:break-word}
+.paper-table .num{text-align:right;font-variant-numeric:tabular-nums}
 .paper-table tr.paper-section td{background:#DCE8F8;font-weight:700;color:#0B1F44}
 .paper-table tr.paper-subtotal td{background:#F0F5FC;font-weight:700}
 .paper-total{background:#EAF2FF;font-weight:700}
-.paper-upper{font-weight:700;margin:11px 0;font-size:11px}
-.paper-notes{border:1px solid #d2d8df;background:#f8fafc;padding:12px;font-size:10px;line-height:1.8}
-.paper-sign{display:grid;grid-template-columns:1fr 1fr;gap:35px;margin-top:45px;font-size:11px;line-height:2}
-.paper-summary{width:100%;border-collapse:collapse;margin:16px 0 6px}
-.paper-summary th{background:#0B1F44;color:#fff;font-size:10px;padding:7px 8px;border:1px solid #0B1F44;text-align:left}
-.paper-summary td{font-size:10px;padding:7px 8px;border:1px solid #acb7c2}
+.paper-table tr.paper-grand td{background:#0B1F44;color:#fff;font-weight:700;font-size:11px}
+.paper-upper{font-weight:700;margin:10px 0;font-size:11px}
+.paper-notes{border:1px solid #6B7A8C;background:#f8fafc;padding:10px 12px;font-size:10px;line-height:1.9}
+.paper-sign{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:38px;font-size:11px;line-height:2.2}
+.paper-summary{width:100%;border-collapse:collapse;margin:14px 0 6px}
+.paper-summary th{background:#0B1F44;color:#fff;font-size:10px;padding:6px 8px;border:1px solid #0B1F44;text-align:left}
+.paper-summary td{font-size:10px;padding:6px 8px;border:1px solid #6B7A8C}
 .paper-summary td.num{text-align:right}
 
 /* ============ Toast ============ */
@@ -718,10 +724,14 @@ h1,h2,h3,h4,p{margin:0}
   .no-print,.sidebar,.drawer-backdrop,.library-drawer,.preview-dialog,.toast{display:none!important}
   .workspace{margin:0;width:100%}
   .print-sheet{display:block}
-  .print-sheet .paper{box-shadow:none;width:100%;min-height:auto;padding:0}
-  .paper{page-break-inside:avoid}
+  .print-sheet .paper{box-shadow:none;width:auto;min-height:auto;padding:0}
+  .paper-table thead{display:table-header-group}
+  .paper-table tr{page-break-inside:avoid;break-inside:avoid}
+  .paper-table tr.paper-section{page-break-after:avoid;break-after:avoid}
+  .paper-notes,.paper-sign,.paper-upper{page-break-inside:avoid;break-inside:avoid}
+  .paper h1{page-break-after:avoid}
 }
-@page{size:A4 portrait;margin:14mm}
+@page{size:A4 portrait;margin:12mm}
 
 /* ==================== 方案书 ==================== */
 .solution-layout{display:grid;grid-template-columns:minmax(300px,368px) minmax(0,1fr);gap:18px;align-items:start}
