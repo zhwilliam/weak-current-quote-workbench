@@ -1,9 +1,12 @@
 {
-  "version": "1.0.13",
-  "generatedAt": "2026-10-29T11:30:00Z",
-  "cases": 10,
-  "prices": 6,
-  "references": 1,
-  "products": 3309,
-  "containsApiKey": false
+  "version": "1.0.26",
+  "generatedAt": "2026-10-31T04:12:17.5357131+00:00",
+  "cases": 17,
+  "prices": 7,
+  "references": 2,
+  "solutions": 12,
+  "products": 3521,
+  "userProducts": 2,
+  "containsApiKey": false,
+  "source": "Windows installed workbench"
 }

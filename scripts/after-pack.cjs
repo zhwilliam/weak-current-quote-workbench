@@ -1,5 +1,6 @@
 const path = require('node:path');
 const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
 const rceditModule = require('rcedit');
 
 module.exports = async function afterPack(context) {
@@ -21,4 +22,12 @@ module.exports = async function afterPack(context) {
       OriginalFilename: `${productName}.exe`
     }
   });
+
+  const signer = path.join(context.packager.projectDir, 'scripts', 'sign-file.ps1');
+  execFileSync('pwsh.exe', [
+    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', signer,
+    '-Path', executable,
+    '-Thumbprint', process.env.WEAK_CURRENT_SIGNING_THUMBPRINT || '',
+    '-RequireSignature'
+  ], { stdio: 'inherit' });
 };

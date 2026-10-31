@@ -6,6 +6,9 @@ release/
 ui-redesign-preview.png
 *.exe
 *.blockmap
+*.pfx
+*.p12
+build/private/
 
 .tmp/
 

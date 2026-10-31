@@ -117,6 +117,24 @@ function installBundledKnowledge() {
     updatedAt: Date.now()
   });
 
+  // 自建产品和人工成本价属于资料库的一部分。新安装继承种子数据，升级时本机数据优先，
+  // 避免发布新资料包覆盖同事在自己电脑上维护的成本价。
+  const userProductPath = path.join(businessDataRoot, 'user-products.json');
+  const existingUserProducts = readJson(userProductPath, { products: [], costOverrides: {} });
+  const seedUserProducts = readJson(path.join(seedRoot, 'user-products.json'), { products: [], costOverrides: {} });
+  const userProductKey = (product) => String(product?.name || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '');
+  const userProducts = new Map((seedUserProducts.products || []).map(product => [userProductKey(product), product]));
+  for (const product of existingUserProducts.products || []) userProducts.set(userProductKey(product), product);
+  const mergedUserProducts = {
+    products: [...userProducts.values()],
+    costOverrides: { ...(seedUserProducts.costOverrides || {}), ...(existingUserProducts.costOverrides || {}) },
+    updatedAt: Math.max(Number(seedUserProducts.updatedAt) || 0, Number(existingUserProducts.updatedAt) || 0, Date.now())
+  };
+  const comparable = value => JSON.stringify({ products: value.products || [], costOverrides: value.costOverrides || {} });
+  if (!fs.existsSync(userProductPath) || comparable(existingUserProducts) !== comparable(mergedUserProducts)) {
+    writeJson(userProductPath, mergedUserProducts);
+  }
+
   const configPath = path.join(businessDataRoot, 'config.json');
   const config = readJson(configPath, {});
   const seedConfig = readJson(path.join(seedRoot, 'config.json'), {});
@@ -201,6 +219,18 @@ app.whenReady().then(async () => {
     return result.canceled ? '' : result.filePaths[0];
   });
   ipcMain.handle('desktop:get-paths', () => ({ workRoot, businessDataRoot }));
+  ipcMain.on('desktop:save-projects-sync', (event, payload) => {
+    try {
+      const projects = Array.isArray(payload?.projects) ? payload.projects : [];
+      const serialized = JSON.stringify({ projects, activeId: String(payload?.activeId || ''), updatedAt: Date.now() });
+      if (projects.length > 2000 || Buffer.byteLength(serialized, 'utf8') > 20 * 1024 * 1024) throw new Error('项目数据超出安全上限');
+      fs.mkdirSync(businessDataRoot, { recursive: true });
+      fs.writeFileSync(path.join(businessDataRoot, 'projects.json'), serialized, 'utf8');
+      event.returnValue = { ok: true };
+    } catch (error) {
+      event.returnValue = { ok: false, error: error.message };
+    }
+  });
   try {
     await startLocalServer();
     createWindow();

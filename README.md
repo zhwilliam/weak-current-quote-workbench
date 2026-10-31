@@ -2,7 +2,7 @@
 
 本地运行的弱电工程智能报价与方案书工具。面向视频监控、门禁通道、网络、无线 WIFI、可视对讲、停车、综合布线、公共广播、LED 显示、机房 UPS、智能照明、消防联动等弱电系统项目，支持从「需求输入 → 附件解析 → AI 拆解报价 → 工程量清单 → 方案书生成 → 归档导出」的完整链路。
 
-当前版本 **1.0.25**，安装包见 [Releases](../../releases)。
+当前版本 **1.0.26**，安装包见 [Releases](../../releases)。
 
 ## 功能模块
 
@@ -61,7 +61,9 @@
 - 本仓库为**私有仓库**，禁止未经授权公开或再分发源码。
 - DeepSeek API Key（含读图识别）与可选的 OCR 密钥，均使用 Windows 当前用户 **DPAPI 加密**保存，永不进入 Git 仓库或安装包。每位同事首次安装后需自行配置。
 - 授权的历史案例、厂家价格表与产品索引随包分发，位于 `seed-data/`。
+- 1.0.26 的内置资料以 Windows 安装版为准：17 份报价案例、7 份价格资料、2 份参考资料、12 份已索引方案书、3,521 个厂家产品，以及 2 个自建产品；原始知识库共 66 个文件。
 - Windows 安装版把工作数据放在安装目录同盘相邻的 `弱电报价工作台数据` 文件夹，避免升级时被覆盖。
+- 项目编辑在安装版中通过 Electron 同步写入 `projects.json`，输入后立即关闭程序也不会丢最后一次修改。
 
 ## 依赖的外部组件
 
@@ -69,6 +71,7 @@
 |---|---|---|---|
 | `vendor/pdfjs` | PDF 文字层提取 | ✅ 是（约 5.3 MB） | 打包后位于 `resources/vendor/pdfjs` |
 | `@napi-rs/canvas` | 图片缩放 + 扫描版 PDF 页面渲染 | ✅ 是（约 38 MB，含 `icudtl.dat` 与 `skia.node`，需 asar 解包） | `node_modules/@napi-rs`（自动 unpack） |
+| `SheetJS 0.20.3` | 老版 `.xls` 与 Excel 表格解析 | ✅ 是 | 官方 CDN 发行包，替代 npm registry 中过期的 0.18.5 |
 | `tools/libredwg` | DWG → DXF 转换 | ❌ 否（含 34 MB dll，避免包体膨胀） | `{数据目录上级}/tools/libredwg`，程序自动探测 |
 | 百度智能云 OCR | 可选兜底（仅在未配置 DeepSeek 密钥时使用） | ❌ 需自行开通 | 在「AI 设置」页填入 API Key / Secret |
 
@@ -109,7 +112,15 @@ npm install
 npm run build:win
 ```
 
-构建结果位于 `release` 文件夹。安装包会同时携带 Node/Electron 运行环境和 OfficeCLI 文件解析程序，同事无需额外安装这些依赖。
+构建结果位于 `release` 文件夹。发布构建要求当前用户证书库中存在 `build/signing-cert-thumbprint.txt` 指定的代码签名证书；主程序与安装包都会签名，缺少证书时构建直接失败，不会误发未签名安装包。安装包会同时携带 Node/Electron 运行环境和 OfficeCLI 文件解析程序，同事无需额外安装这些依赖。
+
+本项目当前使用内部自签名证书。私钥只保存在发布电脑的 Windows 证书库，不进入 Git 或安装包；公开证书位于 `build/certs/weak-current-quote-workbench-internal.cer`。同事电脑首次安装前，如确认文件来自公司内部可信渠道，可将发布页提供的证书与安装脚本放在同一目录，然后执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install-internal-signing-certificate.ps1
+```
+
+内部自签名可以验证文件是否被篡改，但不能代替商业 CA/EV 代码签名证书，也不能直接建立 Windows SmartScreen 信誉。
 
 打包前请确认 `vendor/pdfjs` 存在（PDF 解析依赖），并把 `tools/libredwg` 部署到数据目录旁边的 `tools/` 下（DWG 解析依赖）。
 
@@ -131,6 +142,7 @@ npm run build:win
 
 | 版本 | 主要内容 |
 |---|---|
+| 1.0.26 | 以 Windows 安装版资料库为准同步内置资料与产品库；安装版项目修改同步落盘，修复输入后立即关闭可能丢最后修改；SheetJS 升级到官方 0.20.3；主程序和安装包增加内部数字签名，发布包附公钥证书与信任脚本 |
 | 1.0.25 | 每日空白报价单：跨天打开时自动新建空白明细，历史上的报价全部保留在「项目归档」，点击即可继续编辑；当天内反复开关仍恢复正在编辑的项目，不会丢工作。切换项目只查看不回写日期，避免「看一眼」把当天的空白单吃掉；纯空白录入单不重复堆积，归档列表自动隐藏空卡片。跨天时若仍有上次上传的附件，附件区会明确提示，避免被误带入新报价 |
 | 1.0.24 | 修复老版 Excel `.xls` 全部读取失败：officecli 只认 .xlsx/.docx/.pptx，遇到 .xls 直接抛 Unsupported file type，导致这类报价清单入库为空文本、子系统全部「未识别」。现在改用原生解析，能读 Excel 97-2003 二进制、SpreadsheetML XML 与改名成 .xls 的 xlsx，输出格式与 officecli 一致，下游解析无需改动 |
 | 1.0.23 | 新增「保存入库」：报价清单里手动新增的设备、改过的成本价可一键写入产品库并在日后复用；成本价冲突以手动填写为准，报价单价仍取厂家价格表；同一产品的其他行成本价自动同步；自建产品与成本覆盖独立存储，重建产品库不丢失 |

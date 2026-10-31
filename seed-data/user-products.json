@@ -1,0 +1,46 @@
+{
+  "products": [
+    {
+      "id": "user-919618dc9ad0ddfa",
+      "category": "视频监控",
+      "name": "监控硬盘",
+      "spec": "8TB 监控级机械硬盘",
+      "unit": "项",
+      "cost": 2850,
+      "price": 2870,
+      "source": "手动添加",
+      "createdAt": 1793419315795,
+      "updatedAt": 1793419315795
+    },
+    {
+      "id": "user-5e32cfebe3e257bc",
+      "category": "视频监控",
+      "name": "400万筒式监控摄像头",
+      "spec": "DS-2CD1245-LA 4mm",
+      "unit": "台",
+      "cost": 192,
+      "price": 270,
+      "source": "手动添加",
+      "createdAt": 1793419315796,
+      "updatedAt": 1793419545694
+    }
+  ],
+  "costOverrides": {
+    "海康威视ds-k1t6qt-f72mw人脸识别一体机": {
+      "cost": 1260,
+      "updatedAt": 1793338045940,
+      "name": "海康威视 DS-K1T6QT-F72MW 人脸识别一体机"
+    },
+    "ds-k1t6qt-f72mw(国内标配)": {
+      "cost": 1260,
+      "updatedAt": 1793338045940,
+      "name": "DS-K1T6QT-F72MW(国内标配)"
+    },
+    "ds-7932n-r4(d)(标配)": {
+      "cost": 1416,
+      "updatedAt": 1793419153102,
+      "name": "DS-7932N-R4(D)(标配)"
+    }
+  },
+  "updatedAt": 1793419545694
+}

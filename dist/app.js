@@ -71,6 +71,21 @@ async function pushProjectsToServer(){
     body: JSON.stringify({ projects: store.projects, activeId: store.activeId })
   });
 }
+function projectSavePayload(){return {projects:store.projects,activeId:store.activeId}}
+function flushProjectsBeforeClose(){
+  clearTimeout(serverSaveTimer);
+  // Electron 安装版通过同步 IPC 直接落盘，避免窗口关闭时网络请求来不及完成。
+  if(window.desktopBridge?.saveProjectsSync){
+    try{return window.desktopBridge.saveProjectsSync(projectSavePayload())?.ok===true}catch{}
+  }
+  // 浏览器开发版用 keepalive beacon 兜底；服务端 /api/projects 接受 JSON 请求体。
+  try{
+    const blob=new Blob([JSON.stringify(projectSavePayload())],{type:'application/json'});
+    return navigator.sendBeacon('/api/projects',blob);
+  }catch{return false}
+}
+window.addEventListener('pagehide',flushProjectsBeforeClose);
+window.addEventListener('beforeunload',flushProjectsBeforeClose);
 function mergeStores(local, remote){
   const map = new Map();
   for (const p of [...(remote?.projects || []), ...(local?.projects || [])]) {
@@ -154,7 +169,11 @@ function persist(message='已自动保存', touchDay=true){
   if(touchDay) project.dayKey=localDayKey();
   store.activeId=project.id;
   localStorage.setItem(storageKey,JSON.stringify(store));
-  queueServerSave();
+  // 安装版每次修改都同步写入磁盘，确保输入后立即关闭程序也不会丢最后一次修改。
+  // 浏览器开发版没有 Electron bridge，仍使用服务端防抖保存。
+  if(window.desktopBridge?.saveProjectsSync){
+    try{window.desktopBridge.saveProjectsSync(projectSavePayload())}catch{queueServerSave()}
+  }else queueServerSave();
   $('#saveState').textContent='● '+message;
   $('#savedTime').textContent='刚刚';
   renderRecent(); renderArchive();

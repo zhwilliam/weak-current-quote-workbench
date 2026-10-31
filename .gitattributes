@@ -1,0 +1,2 @@
+seed-data/knowledge/方案书/*.doc filter=lfs diff=lfs merge=lfs -text
+seed-data/knowledge/方案书/*.docx filter=lfs diff=lfs merge=lfs -text
