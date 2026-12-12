@@ -650,6 +650,15 @@ function normalizeOfficeLines(text) {
   return lines;
 }
 
+function vendorFields(brand,model,name,category){
+  brand=String(brand||'').trim();
+  model=String(model||'').trim().replace(/（[^）]*[\u4e00-\u9fff][^）]*）$/,'').trim();
+  const parts=model.split(/[，,；;｜|\n]/).map(v=>v.trim());
+  const code=parts.map(v=>v.replace(/\s*类$/,'')).find(v=>!(/^\d+(?:\.\d+)?V\/\d+(?:\.\d+)?A$/i.test(v))&&/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9][A-Za-z0-9._/()+ -]{3,75}$/.test(v)&&!/^\d+(?:\.\d+)?(?:mm|cm|m|tb|gb|mp|v|w|fps|mbps)$/i.test(v));
+  if(parts.length>1||model.length>64||model.includes("【")||/参数[:：]|产品介绍|支持.*功能/.test(model))model=code||'';
+  const spec=brand&&productKey(model).startsWith(productKey(brand))?model:[brand,model].filter(Boolean).join(' / ');
+  return {quoteName:name||(!model&&parts[0].length<40?parts[0]:'')||category,quoteSpec:spec,brand,model};
+}
 function parsePriceDocument(doc) {
   const products=[]; let sheet='价格表'; let headers={};
   for (const line of normalizeOfficeLines(doc.text)) {
@@ -657,7 +666,7 @@ function parsePriceDocument(doc) {
     if(!line.includes('/row[')) continue;
     const cells=parseOfficeCells(line); const entries=Object.entries(cells); if(!entries.length) continue;
     const values=entries.map(([,v])=>v);
-    if(values.some(v=>/产品型号|设备型号|型号|产品名称|物料名称/.test(v)) && values.some(v=>/价格|单价|限价|成本|地核价|渠道价|京东价|供货价|指导价|售价|结算价|代理价/.test(v))){headers=cells;continue}
+    if(values.some(v=>/产品型号|设备型号|型号|产品名称|物料名称|设备名称|材料名称|^品名$|^名称$/.test(v)) && values.some(v=>/价格|单价|限价|成本|地核价|渠道价|京东价|供货价|指导价|售价|结算价|代理价/.test(v))){headers=cells;continue}
     if(!Object.keys(headers).length) continue;
     // 按模式优先级取列，而不是按表头出现顺序：
     // 报价清单里「设备名称」常排在「型号/规格」左边，按顺序取会漏掉真正的型号列
@@ -668,19 +677,19 @@ function parsePriceDocument(doc) {
       }
       return undefined;
     };
-    const modelCol=findCol([/产品型号/,/设备型号/,/型号/,/产品名称/,/设备名称/,/材料名称/,/品名/]);
+    const modelCol=findCol([/^产品型号$/,/^设备型号$/,/^型号$/,/^规格型号$/,/^型号\s*[/／]?\s*规格$/,/^规格\s*[/／]\s*型号$/,/^品牌\s*[/／、]?\s*型号(?:规格)?$/,/^(?:产品|设备|规格)?型号[（(]/,/^规格$/]);
     // 清单里的「设备名称」列：型号列往往只写规格串（DS-2CD3T46WDV3-L｜4MP｜H.265），
     // 靠它判断产品分类会全部掉进「其他设备」，必须把名称也参与分类判断
-    const nameCol=findCol([/设备名称/,/产品名称/,/材料名称/,/品名/,/^名称$/]);
-    const descCol=findCol([/产品说明/,/产品描述/,/规格/,/参数/,/说明/]);
+    const nameCol=findCol([/设备名称/,/产品名称/,/材料名称/,/物料名称/,/品名/,/^名称$/,/系统.*名称/]);
+    const descCol=findCol([/产品说明/,/产品描述/,/参数/,/说明/,/^规格$/]);
     const skuCol=findCol([/物料代码/,/物料编码/,/^编码$/,/SKU/i]);
     const category1Col=findCol([/一级大类/,/^大类$/,/产品大类/]);
     const category2Col=findCol([/二级大类/,/^小类$/,/产品小类/,/产品分类/]);
     const costCol=findCol([/^地核价$/,/普通渠道价格/,/采购价/,/供货价/,/成本价/,/^成本$/,/一般渠道价/,/渠道价/]);
     const priceCol=findCol([/^京东价$/])||findCol([/安装商指导价/,/^指导价/,/^一般渠道价$/,/用户最低限价/,/最低限价/,/建议零售价/,/销售价/,/市场价/,/含税价/,/售价/,/结算价/,/代理价/,/单价/,/^价格$/,/价格$/]);
     const unitCol=findCol([/^单位$/,/计量单位/]);
-    const brandCol=findCol([/品牌/,/厂家/,/厂商/]);
-    const model=(cells[modelCol]||'').replace(/\u00a0/g,' ').trim(),description=(cells[descCol]||'').trim();
+    const brandCol=findCol([/^品牌$/,/^产品品牌$/,/^设备品牌$/,/^厂家$/,/^厂商$/]);
+    const model=(cells[modelCol]||cells[nameCol]||'').replace(/\u00a0/g,' ').trim(),description=(cells[descCol]||'').trim();
     const friendlyName=(cells[nameCol]||'').replace(/ /g,' ').trim();
     const sku=(cells[skuCol]||'').trim(),category1=(cells[category1Col]||'').trim(),category2=(cells[category2Col]||'').trim();
     const brand=(cells[brandCol]||'').trim();
@@ -696,9 +705,15 @@ function parsePriceDocument(doc) {
       if (/安装|调试|施工|布线|合计|小计|备注|说明|税金|运费|运输|吊装|培训|验收|不可预见|按实|另计|待定/.test(label)) continue;
     }
     const categoryText=`${sheet} ${classification} ${model} ${friendlyName}`;
+    const category=categoryFromSheet(categoryText,description);
+    const rawModel=cells[modelCol]||'';
+    const embedded=!rawModel&&/[a-z]/i.test(model)&&/\d/.test(model)&&/[-_]/.test(model);
+    const fallbackName=friendlyName&&friendlyName!==model?friendlyName:
+      !rawModel&&!embedded?friendlyName:category2||(!/^sheet\d+$|^价格表$/i.test(sheet)?sheet:category);
     products.push({
+      ...vendorFields(brand,rawModel||(embedded?model:''),fallbackName,category),description,
       id:'vendor-'+crypto.createHash('sha1').update(productKey(model)).digest('hex').slice(0,16),
-      category:categoryFromSheet(categoryText,description),name:model,spec:(spec||friendlyName).slice(0,500),unit:(cells[unitCol]||unitFromProduct(categoryText,description)),sku,
+      category,name:model,spec:(spec||friendlyName).slice(0,500),unit:(cells[unitCol]||unitFromProduct(categoryText,description)),sku,
       cost,price,priceMissing:!cost&&!price,source:doc.name,sheet,updatedAt:doc.indexedAt||doc.modifiedAt,sourceIndexedAt:doc.indexedAt||0,sourceModifiedAt:doc.modifiedAt||0
     });
   }
@@ -914,7 +929,7 @@ function parseCaseDocument(doc, opts = {}) {
     if(values.some(v=>/^名称$|设备名称|项目名称|产品名称|材料名称|^品名$/.test(v))&&values.some(v=>/数量/.test(v))){headers=row;section='';return}
     if(!Object.keys(headers).length)return;
     const nameCol=findCol([/^名称$/,/设备名称/,/项目名称/,/产品名称/,/材料名称/,/品名/]);
-    const brandCol=findCol([/品牌/]);const modelCol=findCol([/规格型号/,/产品型号/,/设备型号/,/^型号$/,/规格/]);const descCol=findCol([/技术参数/,/规格参数/,/参数/,/说明/]);
+    const brandCol=findCol([/^(?:产品|设备)?品牌$/]);const modelCol=findCol([/^(?:产品型号|设备型号|规格型号|型号\s*[/／]?\s*规格|型号|品牌\s*[/／、]?\s*型号(?:规格)?)$/])||findCol([/^规格$/]);const descCol=findCol([/技术参数/,/规格参数/,/参数/,/说明/]);
     const qtyCol=findCol([/数量/]);const unitCol=findCol([/^单位$/,/计量单位/]);
     const deviceCol=findCol([/设备单价/,/材料单价/,/含税单价/,/^单价/,/价格/]);const laborCol=findCol([/施工单价/,/安装单价/,/人工单价/]);
     // 仅附件场景需要合价：用于「只有合价没有单价」的清单反算单价，不影响产品库抽取
@@ -928,7 +943,7 @@ function parseCaseDocument(doc, opts = {}) {
     const devicePrice=vendor&&Number(vendor.price)>0?Number(vendor.price):deviceUnit;
     const source=vendor?`厂家资料：${vendor.source}；施工参考：${doc.name}`:`历史案例：${doc.name}`;
     const lineTotal=totalCol?numeric(row[totalCol]):undefined;
-    items.push({category:caseCategory(section,sheet,name),name,brand,model,spec:[brand,model,desc].filter(Boolean).join('；').slice(0,600),unit:unit||'项',qty,cost:deviceCost,price:devicePrice+laborUnit,deviceUnit,laborUnit,source,explicitZero:deviceCol!=null && /^[¥￥]?0+(?:\.0+)?$/.test(String(row[deviceCol]??"").trim()),...(totalCol?{lineTotal}:{})});
+    items.push({category:caseCategory(section,sheet,name),name,brand,model,description:desc,spec:vendorFields(brand,model,name,'').quoteSpec,unit:unit||'项',qty,cost:deviceCost,price:devicePrice+laborUnit,deviceUnit,laborUnit,source,explicitZero:deviceCol!=null && /^[¥￥]?0+(?:\.0+)?$/.test(String(row[deviceCol]??"").trim()),...(totalCol?{lineTotal}:{})});
   };
   const flush=()=>{if(currentRow!==null)consume(cells);currentRow=null;cells={}};
   for(const raw of String(doc.text||'').split(/\r?\n/)){
@@ -1457,7 +1472,7 @@ function reconcileList(result,records,fallback){
       const qty=quoteNumber(x.qty),price=quoteNumber(x.deviceUnit);
       const locked=price>0||x.explicitZero===true;
       const source='清单 '+r.name+' 第'+(i+1)+'项';
-      rows.push({name:x.name,unit:x.unit||'项',category:x.category||'其他',model:x.model||'',spec:x.spec||x.model||'',qty,cost:0,price,locked,source,
+      rows.push({name:x.name,unit:x.unit||'项',category:x.category||'其他',model:x.model||'',spec:x.model||x.brand?vendorFields(x.brand,x.model,x.name,'').quoteSpec:x.spec||'',qty,cost:0,price,locked,source,
         reason:[x.priceSource, x.laborUnit>0?'原表另列施工单价 '+x.laborUnit+' 元，请核对是否另计':'',x.explicitZero?'原表单价为零，已保留':''].filter(Boolean).join('；')});
     });
   }
@@ -2598,6 +2613,22 @@ async function serveStatic(req,res,url){
 
 if (((!catalog.products?.length) || (catalog.categoryRuleVersion || 0) < CATEGORY_RULE_VERSION) && knowledge.documents.some(d=>d.kind==='price')) await buildProductCatalog();
 
+// 旧库只在内存中补充报价字段，保留原始索引、价格、成本覆盖及关联 ID。
+if(catalog.products?.some(p=>p.quoteSpec==null)){
+  const existing=new Map(catalog.products.map(p=>[p.id,p]));
+  for(const doc of knowledge.documents.filter(d=>d.text&&!d.error&&['price','case'].includes(d.kind))){
+    for(const fresh of parsePriceDocument(doc)){
+      const old=existing.get(fresh.id);
+      if(!old||old.source!==fresh.source||old.quoteSpec!=null)continue;
+      const {quoteName,quoteSpec,model,brand,description}=fresh;
+      Object.assign(old,{quoteName,quoteSpec,model,brand,description});
+    }
+  }
+  for(const p of existing.values())if(p.quoteSpec==null){
+    const brand=p.spec?.match(/(?:^|；)品牌：([^；]+)/)?.[1];
+    Object.assign(p,vendorFields(brand,p.name,'',p.category));
+  }
+}
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,`http://${req.headers.host||`${host}:${port}`}`);
   const startedAt=Date.now();

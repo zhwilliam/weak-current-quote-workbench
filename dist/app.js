@@ -356,7 +356,7 @@ function newProject(){
 
 function renderLibrary(target='#libraryList',query=''){
   const q=query.trim().toLowerCase();
-  const data=allProducts().filter(x=>(activeCategory==='全部'||x.category===activeCategory)&&(!q||`${x.name}${x.spec}${x.category}${x.source||''}`.toLowerCase().includes(q)));
+  const data=allProducts().filter(x=>(activeCategory==='全部'||x.category===activeCategory)&&(!q||`${x.name}${x.spec}${x.quoteName||''}${x.quoteSpec||''}${x.category}${x.source||''}`.toLowerCase().includes(q)));
   const shown=data.slice(0,target==='#libraryPageGrid'?120:160),hint=data.length>shown.length?`<div class="catalog-hint">共找到 ${data.length} 项，当前显示前 ${shown.length} 项，请输入型号或关键词缩小范围。</div>`:'';
   if(!data.length){$(target).innerHTML=`<div class="empty-state">${q?`没有找到“${escapeHtml(query.trim())}”。当前已加载 ${catalogMeta.count} 个厂家产品，请尝试输入完整或部分型号（如 EAP、RG-ES）。`:'当前分类没有产品。'}</div>`;return;}
   const state=x=>{const row=project.items.find(p=>p.productId===x.id||(!p.productId&&p.name===x.name&&p.spec===x.spec&&p.unit===x.unit));return row?(Number(row.qty)||0):0};
@@ -373,8 +373,12 @@ function renderCategories(){
   $('#categoryTabs').innerHTML=cats.map(x=>`<button class="${x===activeCategory?'active':''}" data-cat="${escapeHtml(x)}">${escapeHtml(x)}</button>`).join('');
   $$('[data-cat]').forEach(b=>b.onclick=()=>{activeCategory=b.dataset.cat;renderCategories();renderLibrary('#libraryList',$('#librarySearch').value)});
 }
+function quoteProduct(p){
+  if(p.origin!=='vendor')return p;
+  return {...p,name:p.quoteName||p.category||'设备',spec:p.quoteSpec??p.name};
+}
 function addFromLibrary(id){
-  const x=allProducts().find(p=>p.id===id);if(!x)return;
+  const product=allProducts().find(p=>p.id===id);if(!product)return;const x=quoteProduct(product);
   const existing=project.items.find(p=>p.productId===id||(!p.productId&&p.name===x.name&&p.spec===x.spec&&p.unit===x.unit));
   if(existing){existing.qty=(Number(existing.qty)||0)+1;existing.productId=id}
   else{const row=item(x.category,x.name,x.spec,x.unit,1,x.cost,x.price);row.productId=id;row.source=x.source||'';project.items.push(row)}
@@ -1473,6 +1477,24 @@ function preview(items,title,p,warnings=[]){
     await save({date,mode,title:$('#egName').value,rate:+$('#egTax').value,items:rows,projectId:p?.id});toast('已收录 '+rows.length+' 项成交价格')
   })
 }
+$('#fixVendor').onclick=()=>{
+  const index=new Map(importedProducts.filter(p=>p.origin==='vendor').map(p=>[p.id,p]));
+  const changes=[];
+  project.items.forEach((row,i)=>{
+    const p=index.get(row.productId);
+    if(!p||p.quoteSpec==null)return;
+    const name=row.name===p.name?p.quoteName:row.name;
+    const spec=row.spec===p.spec?p.quoteSpec:row.spec;
+    if(name!==row.name||spec!==row.spec)changes.push({row,i,name,spec});
+  });
+  display('修正厂家字段','<p>只处理当前报价中能关联到厂家产品、且仍与原库字段一致的内容。请核对后勾选，数量和价格保持不变。</p>'+
+    (changes.length?table(['选择','原名称与型号','修正后'],changes.map((c,i)=>'<tr><td>'+check(i,false)+'</td><td>'+spec(c.row)+'</td><td>'+spec(c)+'</td></tr>'))+btn('egFix','修正勾选项'):'<p>没有匹配到可修正的明细。</p>'));
+  if(changes.length)$('#egFix').onclick=safe(()=>{
+    const sel=chosen();if(!sel.length)throw Error('请勾选要修正的明细');
+    for(const i of sel){const {row,name,spec}=changes[i];Object.assign(row,{name,spec})}
+    finish('已修正 '+sel.length+' 项厂家字段')
+  })
+};
 $('#engineClose').onclick=()=>dialog.close();
 for(const [id,open] of [['#egPlan',plan],['#egHistory',historyPanel]]){
   $(id).onclick=safe(async()=>{display('读取本地成交库','');db=await apiFetch('/api/sales');if(dialog.open)open()})
