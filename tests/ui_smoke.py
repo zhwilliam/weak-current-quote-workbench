@@ -16,7 +16,7 @@ with sync_playwright() as p:
     errors = []
     page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
     page.goto(URL)
-    page.wait_for_load_state("networkidle")
+    page.locator("#egPlan").wait_for()
 
     assert page.locator(".sidebar").is_visible()
     assert page.locator(".hero-panel").is_visible()
@@ -28,12 +28,30 @@ with sync_playwright() as p:
     assert page.locator("#chooseKnowledgePath").count() == 1
     page.screenshot(path=str(PREVIEW), full_page=False)
 
+    page.locator("#egPlan").click()
+    page.locator('#egForm input[name="points"]').fill("32")
+    page.locator("#egForm button").click()
+    assert page.locator("#egResult tbody tr").count() == 12
+    assert "41.472 TB" in page.locator("#egResult").inner_text()
+    page.locator("#engineClose").click()
+    page.locator("#egHistory").click()
+    page.locator("#egUpload").wait_for()
+    page.locator("#engineClose").click()
+    assert page.evaluate("typeof ExcelJS.Workbook") == "function"
+
+    # 固定 AI 响应，测试界面时不调用付费服务。
+    page.route("**/api/health", lambda route: route.fulfill(json={"local": True, "keyConfigured": True}))
+    page.route("**/api/ai/quote", lambda route: route.fulfill(json={
+        "strategy": "ai-structured",
+        "items": [{"name": "摄像机", "qty": 100}, {"name": "待核实辅材", "qty": 0}],
+    }))
     requirement = "小区视频监控系统报价清单（100点位，含20个高空摄像头）"
     page.locator("#requirementInput").fill(requirement)
     page.locator("#smartSplit").click()
     page.locator("#aiDialog[open]").wait_for(state="visible", timeout=10000)
-    assert page.locator("#aiRows tr").count() == 20
-    assert "历史案例套用" in page.locator("#aiSources").inner_text()
+    assert page.locator("#aiRows tr").count() == 2
+    assert page.locator("#aiRows .ai-pick:checked").count() == 1
+    assert "AI分阶段拆解" in page.locator("#aiSources").inner_text()
     assert not errors, f"Browser console errors: {errors}"
     browser.close()
 

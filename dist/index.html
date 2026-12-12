@@ -78,7 +78,7 @@
           <span class="save-state" id="saveState">已自动保存</span>
           <button class="btn ghost" id="newProject">＋ 新建项目</button>
           <button class="btn dark" id="printQuote">打印 / PDF</button>
-          <button class="btn primary" id="exportExcel">导出 Excel</button>
+          <button class="btn primary" id="exportExcel">导出 Excel (.xlsx)</button>
           <div class="user-chip"><span class="user-avatar" id="userAvatar">报</span><span id="userName">报价员</span></div>
         </div>
       </header>
@@ -135,7 +135,7 @@
           </div>
         </section>
 
-        <section class="metrics no-print">
+        <div class="eg-banner no-print"><button class="btn primary" id="egPlan">监控智能配单</button><button class="btn ghost" id="egHistory">历史成交价</button>按点位计算用量 · 按成交记录核价</div><section class="metrics no-print">
           <article>
             <div class="metric-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v18"/><path d="M17 7.5C17 5.6 14.8 4.5 12 4.5S7 5.6 7 7.5 9.2 10.5 12 10.5s5 1.1 5 3-2.2 3-5 3-5-1.1-5-3"/></svg></div>
             <span>报价总额</span><strong id="metricTotal">¥0.00</strong><small id="metricTax">含税价 · 普票</small>
@@ -378,7 +378,7 @@
   <dialog id="previewDialog" class="preview-dialog">
     <div class="dialog-head"><div><span class="eyebrow">报价预览</span><h2>正式报价单</h2></div><button id="closePreview" aria-label="关闭">×</button></div>
     <div id="dialogPreview" class="paper-preview"></div>
-    <div class="dialog-actions"><button class="btn ghost" id="dialogPrint">打印 / PDF</button><button class="btn primary" id="dialogExcel">导出 Excel</button></div>
+    <div class="dialog-actions"><button class="btn ghost" id="dialogPrint">打印 / PDF</button><button class="btn primary" id="dialogExcel">导出 Excel (.xlsx)</button></div>
   </dialog>
 
   <dialog id="saveDialog" class="preview-dialog save-dialog">
@@ -393,14 +393,40 @@
       <div id="aiSummary" class="ai-summary"></div>
       <details class="ai-section" open><summary>工程测算过程（数量与选型依据）</summary><div class="ai-section-body"><div class="table-wrap"><table class="quote-table calc-table"><thead><tr><th style="width:110px">测算项</th><th>计算过程</th><th style="width:320px">结论</th></tr></thead><tbody id="aiCalcs"></tbody></table></div></div></details>
       <details class="ai-section" open><summary>假设与默认参数（需求未给定，采用行业默认值）</summary><div class="ai-section-body" id="aiAssumptions"></div></details>
-      <div class="table-wrap"><table class="quote-table"><thead><tr><th>#</th><th>分类 / 名称</th><th>规格型号</th><th>单位</th><th>数量</th><th>成本价</th><th>报价价</th><th>资料来源</th></tr></thead><tbody id="aiRows"></tbody></table></div>
+      <div class="table-wrap"><table class="quote-table"><thead><tr><th>勾选</th><th>分类 / 名称</th><th>规格型号</th><th>单位</th><th>数量</th><th>成本价</th><th>报价单价</th><th>资料来源</th></tr></thead><tbody id="aiRows"></tbody></table></div>
       <div class="ai-notes-grid"><section><h3>需要确认</h3><div id="aiQuestions"></div></section><section><h3>风险提示</h3><div id="aiRisks"></div></section></div>
       <div id="aiSources" class="ai-sources"></div>
     </div>
-    <div class="dialog-actions"><button class="btn ghost" id="closeAiResult">暂不采用</button><button class="btn primary" id="applyAiItems">加入当前报价</button></div>
+    <div class="dialog-actions"><button class="btn ghost" id="closeAiResult">暂不采用</button><button class="btn primary" id="applyAiItems">加入勾选项</button></div>
   </dialog>
 
   <div id="toast" class="toast" role="status"></div>
-  <script src="app.js"></script>
+  <script src="exceljs.min.js"></script>
+  <style>
+#engineering{width:min(1060px,95vw);max-width:95vw;max-height:92vh;padding:0;border:0;border-radius:16px;color:#172b49;background:white;font:14px "Microsoft YaHei",sans-serif;overflow:auto;margin:auto}
+#engineering:not([open]){display:none}
+#engineering::backdrop{background:#0b1f4477}
+#engineering .eg-line,.eg-banner{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:12px 0}
+#engineering .eg-top{position:sticky;top:0;z-index:3;background:white;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dae4ef}
+#engineBody{padding:10px 24px 20px}
+#engineering h3{margin:18px 0 10px}
+#engineering p{margin:8px 0;line-height:1.65}
+#engineering .eg-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+#engineering input:not([type=checkbox]):not([type=file]),#engineering select{padding:8px;border-radius:6px;border:1px solid #ccdaeb;display:block;width:100%;margin-top:5px;color:#14335c;font:inherit}
+#engineering input[type=checkbox]{width:16px;height:16px;accent-color:#225ed4}
+#engineering .eg-line select{width:40%}
+#engineering .eg-info{background:#f0f6ff;border-radius:8px;padding:10px 16px}
+#engineering .eg-scroll{max-height:42vh;overflow:auto;margin:14px 0}
+#engineering table{border-collapse:collapse;width:100%;font-size:13px;text-align:left;min-width:640px}
+#engineering td,#engineering th{padding:10px;border-bottom:1px solid #e6edf6;white-space:normal;overflow-wrap:anywhere}
+#engineering th{background:#edf3fa;position:sticky;top:0}
+#engineering small{display:block;color:#586b84;margin:4px 0}
+#engineering summary{cursor:pointer;color:#215ab1;padding:7px 0}
+#engineError{background:#fff3e7;color:#a1390a;padding:10px 24px;position:sticky;bottom:0}
+#engineError:empty{display:none}
+.eg-banner{font-size:13px;color:#63758b}
+</style>
+<dialog id="engineering"><div class="eg-top"><strong id="engineTitle"></strong><button class="btn ghost" id="engineClose">关闭</button></div><div id="engineBody"></div><div id="engineError" role="alert"></div></dialog>
+<script src="app.js"></script>
 </body>
 </html>
