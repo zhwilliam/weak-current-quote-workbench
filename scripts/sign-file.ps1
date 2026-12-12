@@ -40,5 +40,19 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $result = Get-AuthenticodeSignature -LiteralPath $resolved
-if ($result.Status -ne 'Valid') { throw "签名校验失败：$($result.Status) $($result.StatusMessage)" }
+if ($result.SignerCertificate.Thumbprint -ne $Thumbprint) { throw '文件签名证书指纹不匹配' }
+if ($result.Status -ne 'Valid') {
+  # 在未安装内部根证书的构建机上，仅为本次校验指定信任的公钥。
+  if (!$env:WORKBENCH_OSSLSIGNCODE -or $result.Status -notin 'UnknownError','NotTrusted') {
+    throw "签名校验失败：$($result.Status) $($result.StatusMessage)"
+  }
+  $pem = New-TemporaryFile
+  try {
+    $certificate.ExportCertificatePem() | Set-Content -LiteralPath $pem.FullName -Encoding ascii
+    & $env:WORKBENCH_OSSLSIGNCODE verify -CAfile $pem.FullName -ignore-timestamp -in $resolved
+    if ($LASTEXITCODE -ne 0) { throw '内部公钥验签失败' }
+  } finally {
+    Remove-Item -LiteralPath $pem.FullName
+  }
+}
 Write-Host "已签名：$resolved"
