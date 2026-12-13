@@ -1,3 +1,4 @@
+import quoteChecks from './dist/quote-checks.js';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, appendFileSync, readdirSync } from 'node:fs';
@@ -1508,6 +1509,9 @@ async function enrichItems(items){
 }
 function auditQuote(result,requirement){
   const rows=result.items.filter(x=>!x.optional);
+  for(const issue of quoteChecks(rows,requirement)){
+    if(issue.group==='范围'||(issue.group==='重复'&&!issue.rows.length))result.risks.push(issue.message);
+  }
   const invalid=rows.filter(x=>!(x.qty>0));
   if(invalid.length)result.risks.push(invalid.length+' 项数量缺失或无效，未默认填 1，请对照原始需求。');
   const dup=new Set(),seen=new Set();
@@ -2558,10 +2562,11 @@ async function api(req, res, url) {
 · 网络：每节点端口数=摄像机路数+上联口；PoE功率=单台功耗×路数，对照整机PoE预算（余量≥30%）；路数×码率≥100Mbps时禁用百兆PoE。
 · 显示：屏数→所需HDMI输出路数→解码器台数（每台HDMI路数×每路解码能力）。
 · 传输：按节点到中心的估算距离定光缆长度，并注明需现场实测。
-3. 选型拆项：按系统分类（前端设备/存储设备/网络设备/上墙显示/机房配套/平台软件/施工调试等，按项目实际系统调整）；已知品牌时给出典型型号或系列（如海康400万筒机DS-2CD3T46系列、32路8盘位录像机DS-9632N-I8系列、24口400W PoE交换机DS-3E2528P-HI系列、解码器DS-6916UD系列），spec必须以型号代码开头（如“DS-2CD3T46WDV3-L｜4MP｜H.265｜红外30m｜IP67”），型号不确定时写系列并标注“待选型确认”，严禁编造资料中没有的型号；每项必须写reason（选型理由，25字内，如“每节点1台，就近存25路”）。
+3. 选型拆项：按系统分类（前端设备/存储设备/网络设备/上墙显示/机房配套/平台软件/施工调试等，按项目实际系统调整）；已知品牌时给出典型型号或系列（如海康400万筒机DS-2CD3T46系列、32路8盘位录像机DS-9632N-I8系列、24口400W PoE交换机DS-3E2528P-HI系列、解码器DS-6916UD系列），spec必须以型号代码开头（如“DS-2CD3T46WDV3-L”），型号不确定时写系列并标注“待选型确认”，不要把技术参数拼入品牌型号栏，参数写入reason。严禁编造资料中没有的型号；每项必须写reason（选型理由，25字内，如“每节点1台，就近存25路”）。
 4. 施工与辅材按点位或节点汇总，不逐点重复；不得因条目数省略需求。案例仅作参考，排除甲供、利旧、不采购项。数量不明填0并提问。
+核实供货和施工边界。室外立杆基础、设备箱、防雷接地、取电、光纤两端端接、登高、开挖恢复、测试验收只按需求计取。综合价已含的工作不另计，未确认的范围写入questions。多楼层按节点核算，禁止仅以总点数均分。平均码率算存储，峰值核对接入带宽，同时核对单口和整机PoE能力。
 价格规则：严禁编造资料中不存在的明确品牌价格；没有价格时填0并说明。锐捷/睿易设备报价单价优先取价格表中的“京东价”列（无京东价列时取一般渠道价/用户最低限价），海康设备取“价格”列。
-待确认（questions）：每条写清后果，格式“若……则……+预算影响”（如“若要求6Mbps全彩夜视，硬盘需升至8TB，预算约+1.1万”）。
+待确认（questions）：每条写清后果，格式“若……则……+预算影响”（如“若提高录像码率，需重算存储和带宽，增量费用待询价”）。
 风险（risks）：写工程实施关键风险与缓解措施。
 输出严格JSON对象：{"summary":"","calculations":[{"item":"","formula":"","result":""}],"assumptions":[{"param":"","value":"","reason":""}],"items":[{"category":"","name":"","spec":"","unit":"","qty":1,"cost":0,"price":0,"source":"","reason":""}],"risks":[""],"questions":[""]}
 source字段说明控制在25字以内、spec控制在60字以内，避免输出过长。${attachBlock?`

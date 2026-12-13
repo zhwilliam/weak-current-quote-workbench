@@ -204,7 +204,7 @@ function compute(){
   const total=project.taxMode==='exclusive'?base+tax:base;
   // 按 feeGroup 的 6 个费用类型归入设备/材料/人工三大类，保证三项之和恒等于合计（不因分类名不同而漏计）
   const byFee=(groups)=>project.items.filter(x=>groups.includes(feeGroup(x))).reduce((s,x)=>s+(+x.qty||0)*(+x.price||0),0);
-  return {base,cost,tax,total,profit:total-cost,equipment:byFee(['设备','平台软件']),material:byFee(['线材','辅材']),labor:byFee(['线路敷设','设备安装调试'])};
+  return {base,cost,tax,total,profit:base-cost,equipment:byFee(['设备','平台软件']),material:byFee(['线材','辅材']),labor:byFee(['线路敷设','设备安装调试'])};
 }
 
 function bindProject(){
@@ -228,7 +228,7 @@ function renderRows(){
 }
 
 function renderSummary(){
-  const c=compute(), margin=c.total?c.profit/c.total*100:0;
+  const c=compute(), margin=c.base?c.profit/c.base*100:0;
   $('#metricTotal').textContent=money(c.total); $('#metricTax').textContent=project.taxMode==='inclusive'?`含税价 · ${project.invoiceType}`:`未税加 ${project.taxRate}%`;
   $('#metricItems').textContent=`${project.items.length} 项`; $('#metricSystems').textContent=`${new Set(project.items.map(x=>x.category)).size} 个系统`;
   $('#metricProfit').textContent=money(c.profit); $('#metricMargin').textContent=`毛利率 ${margin.toFixed(1)}%`;
@@ -236,12 +236,14 @@ function renderSummary(){
   $('#taxLabel').textContent=project.taxMode==='inclusive'?`税额（已含 ${project.taxRate}%）`:`税额（另加 ${project.taxRate}%）`;
   $('#sumTax').textContent=money(c.tax); $('#sumTotal').textContent=money(c.total); $('#sumUppercase').textContent='人民币大写：'+cnUpperMoney(c.total);
   $('#sumCost').textContent=money(c.cost); $('#sumProfit').textContent=money(c.profit); $('#marginBar').style.width=Math.max(0,Math.min(100,margin))+'%';
-  $('#profitHint').textContent=`毛利率 ${margin.toFixed(1)}%，请结合项目风险复核。`;
+  $('#profitHint').textContent=`毛利率 ${margin.toFixed(1)}%，按报价单价与同口径成本计算，不计另加税额。`;
   const risks=[]; if(!project.customerName)risks.push('客户名称尚未填写'); if(!project.items.length)risks.push('报价清单为空');
-  if(project.items.some(x=>!x.qty||!x.price))risks.push('存在数量或报价单价为零的项目'); if(margin<15)risks.push('预计毛利率低于 15%，建议复核成本');
-  if(!project.items.some(x=>x.category==='施工服务'))risks.push('未发现施工服务项，请确认是否漏项');
+  const checks=quoteChecks(project.items,project.requirement);
+  $('#egAudit').textContent=checks.length?'报价复核 · '+checks.length:'报价复核';
+  if(checks.length)risks.unshift('报价复核有 '+checks.length+' 项提示，点击上方「报价复核」查看明细。'); if(margin<15)risks.push('预计毛利率低于 15%，建议复核成本');
+
   if(project.items.length>=20&&project.quoteTemplate!=='split')risks.push(`明细已达 ${project.items.length} 项，大项目建议在「商务条款」切换分项模板（按设备/线材/辅材/施工分项汇总）`);
-  $('#riskList').innerHTML=risks.length?risks.slice(0,3).map(x=>`<div class="risk-item">⚠ ${x}</div>`).join(''):'<div class="risk-item ok">✓ 基础字段、金额联动与施工项检查通过</div>';
+  $('#riskList').innerHTML=risks.length?risks.map(x=>`<div class="risk-item">⚠ ${x}</div>`).join(''):'<div class="risk-item ok">✓ 基础字段、金额联动与施工项检查通过</div>';
   const fb=$('#feeBreakdown');
   if(fb){
     if(project.quoteTemplate==='split'&&project.items.length){
@@ -255,6 +257,12 @@ function renderSummary(){
 const FEE_ORDER=['设备','线材','辅材','线路敷设','设备安装调试','平台软件'];
 const FEE_NOTES={'设备':'主机、前端、传输、显示、存储等设备','线材':'网线、光缆、电缆、HDMI线、跳线等','辅材':'支架、接头、桥架线管、标签螺栓等','线路敷设':'布线、穿管、桥架敷设、开槽土建等','设备安装调试':'设备安装、上机、调试联调、培训','平台软件':'平台授权、软件许可、云服务年费'};
 function feeGroup(x){
+  const label=String(x.name||'');
+  if(/^(?:室外或室内光缆|光纤跳线|六类非屏蔽网线)$/.test(label))return '线材';
+  if(/熔接|线路敷设|光缆敷设|网线敷设|布线费|穿线费|线管敷设|开挖恢复/.test(label))return '线路敷设';
+  if(/设备安装|安装.*调试|摄像机安装|高空作业|升降车/.test(label))return '设备安装调试';
+  if(/水晶头|终端盒|防水箱|设备箱|接线盒|立杆基础|防雷器/.test(label))return '辅材';
+  if(/交换机|摄像机|录像机|光模块|光纤收发器|光纤配线架/.test(label)&&!/支架|配件|安装|电源线/.test(label))return '设备';
   const text=`${x.category||''} ${x.name||''} ${x.spec||''}`;
   if(/网线|双绞线|光缆|光纤|电缆|电线|HDMI|hdmi|跳线|射频|同轴|大对数|线缆|电源线|视频线|延长线|六类|超五类|线材|管材/.test(text))return '线材';
   if(/支架|抱箍|接头|防水|扎带|螺栓|螺丝|螺母|胀塞|膨胀|标签|胶带|胶布|桥架|线管|线槽|PVC|pvc|接线盒|补丁|成端|尾纤|底座|横梁|护管|立杆|辅材/.test(text))return '辅材';
@@ -791,6 +799,8 @@ async function quoteWorkbook(p, totals) {
 }
 
 async function exportExcel(){
+  const urgent=quoteChecks(project.items,project.requirement).filter(x=>['金额','重复'].includes(x.group));
+  if(urgent.length&&!confirm('导出前请复核以下项目\n'+urgent.slice(0,5).map(x=>(x.rows.length?'第 '+x.rows.slice(0,8).join('、')+' 行 ':'')+x.message).join('\n')+'\n仍要导出 Excel 吗？'))return;
   const buttons=[$('#exportExcel'),$('#dialogExcel')];
   buttons.forEach(b=>b.disabled=true);
   try{
@@ -1325,8 +1335,15 @@ window.desktopBridge?.getPaths().then(paths=>{const el=$('#workDataPath');if(el)
   const rows=[],notes=[];
   const add=(category,name,spec,unit,qty)=>rows.push({category,name,spec,unit,qty,cost:0,price:0});
   const net=points*days*mbps*hours*.00045,per=net/points*(1+reserve/100);
+  const peak=+o.peak||mbps,limit=+o.portLimit||0,longest=+o.longest||length;
+  if(peak<mbps)throw Error('峰值码率不能低于平均码率。');
+  if(longest<length)throw Error('最长永久链路不能短于平均线长。');
+  if(limit&&watts>limit)throw Error('单点最大功耗超过单口可供终端功率，请改选供电设备或核实独立供电。');
+  if(!limit)notes.push('尚未核实单口可用功率，请按终端最大功耗、交换机供电等级和线损复核。');
+  if(!o.peak)notes.push('峰值未填，暂按平均码率估算接入带宽，变码率场景请复核峰值。');
+  notes.push('总视频峰值约 '+(points*peak).toFixed(1)+' Mbps，按每路 '+peak+' Mbps 校核录像机接入，未含其他业务流量。');
   const usable=bays-raid;
-  const capacity=Math.min(channels,Math.floor(bandwidth/mbps),Math.floor(usable*disk/per+1e-10));
+  const capacity=Math.min(channels,Math.floor(bandwidth/peak+1e-10),Math.floor(usable*disk/per+1e-10));
   if(capacity<1||raid&&bays<3)throw Error('当前录像机带宽、盘位或单盘容量不足，请调整参数');
   const nvrs=Math.ceil(points/capacity);
   const packs=Array.from({length:nvrs},(_,i)=>Math.floor(points/nvrs)+(i<points%nvrs?1:0));
@@ -1334,7 +1351,13 @@ window.desktopBridge?.getPaths().then(paths=>{const el=$('#workDataPath');if(el)
   const used=Math.min(ports,Math.floor(budget/(watts*1.3)+1e-10));
   if(!used)throw Error('交换机供电预算不足');
   const switches=Math.ceil(points/used);
+  if(Math.min(points,used)*peak>=1000)notes.push('接入交换机视频峰值达到或超过千兆，请复核上联速率、分流和协议开销。');
   const meters=Math.ceil(points*length*(1+waste/100)-1e-8),boxes=Math.ceil(meters/box);
+  if(length>box)notes.push('单箱长度短于平均线长，请复核整段敷设及供货规格。');
+  else{
+    const cutBoxes=Math.ceil(points/Math.floor(box/length));
+    if(cutBoxes>boxes)notes.push('按总米数至少 '+boxes+' 箱。若每段等长且不拼接，至少需 '+cutBoxes+' 箱，请按实际分段排线核量。');
+  }
   const core=switches+nvrs,coreCount=core<=1?0:Math.ceil((core-1)/22);
   const space=switches+coreCount+nvrs*2+2;
   const racks=Math.ceil(space/Math.floor(rack*.8));
@@ -1342,10 +1365,13 @@ window.desktopBridge?.getPaths().then(paths=>{const el=$('#workDataPath');if(el)
     '连续录像按 '+hours+' 小时/天估算，净容量 '+net.toFixed(3)+' TB，加 '+reserve+'% 后 '+(points*per).toFixed(3)+' TB。每台录像机最多接 '+capacity+' 路。',
     '每台分配 '+Math.min(...packs)+'–'+Math.max(...packs)+' 路、'+Math.min(...disks)+'–'+Math.max(...disks)+' 块盘。'+(raid?'RAID5 每台至少 3 盘，需确认设备支持。':'未配置阵列冗余。'),
     '网线 '+points+' × '+length+' 米，加 '+waste+'% 后约 '+meters+' 米。机柜按交换机 1U、录像机 2U、配套共 2U、预留 20% 空间估算，需核实分布及设备尺寸。');
-  if(length>90)notes.push('平均线长超过 90 米，请按现场分区核查光纤上联、供电与传输距离。');
+  if(longest>90)notes.push('最长永久链路超过 90 米，请按现场分区核查光纤上联、供电与传输距离。');
   if(coreCount>1||racks>1)notes.push('多柜或多汇聚的数量为集中布置估算，需按机房、楼层和上联拓扑复核。');
+  if(o.poles>points)notes.push('新建立杆数多于点位，请核对是否含备用杆。');
+  if(o.links&&!o.fiberLength)throw Error('请填写每条光缆的平均路由长度。');
+  if(o.fiberLength&&!o.links)throw Error('请填写光纤链路数。');
   add('视频监控','网络摄像机','PoE · 单路 '+mbps+' Mbps · 功耗 '+watts+' W','台',points);
-  add('网络设备','PoE 接入交换机',ports+' 口 · '+budget+' W · 独立千兆上联','台',switches);
+  add('网络设备','PoE 接入交换机',ports+' 口 · '+budget+' W · '+(Math.min(points,used)*peak>=1000?'上联速率待核':'独立千兆上联'),'台',switches);
   if(coreCount)add('网络设备','汇聚交换机','24 口 · 上联速率及接口待核','台',coreCount);
   add('存储与管理','网络硬盘录像机 NVR',channels+' 路 · '+bays+' 盘位 · 接入 '+bandwidth+' Mbps'+(raid?' · RAID5':''),'台',nvrs);
   add('存储与管理','监控级硬盘',disk+' TB','块',disks.reduce((a,b)=>a+b,0));
@@ -1356,6 +1382,19 @@ window.desktopBridge?.getPaths().then(paths=>{const el=$('#workDataPath');if(el)
   add('施工配套','六类水晶头','两端端接，含 '+waste+'% 备件','个',Math.ceil(points*2*(1+waste/100)-1e-8));
   add('施工配套','标签、扎带及紧固件','按点位配套','套',points);
   add('施工服务','监控安装、布线及调试','按点位计取','点',points);
+  function option(...args){add(...args);rows.at(-1).optional=true}
+  if(o.poles)option('施工配套','监控立杆及基础','含基础与预埋件，规格待现场核定','套',o.poles);
+  if(o.boxes)option('施工配套','室外设备箱','按节点计取，核对取电、防水及箱内配置','套',o.boxes);
+  if(o.poles||o.boxes)notes.push('室外工程请单独核对取电、防雷接地、开挖恢复与登高费用。');
+  if(o.links){
+    const n=o.links;
+    option('综合布线','室外或室内光缆','芯数与敷设环境待核，含 '+waste+'% 余量','米',Math.ceil(n*o.fiberLength*(1+waste/100)-1e-8));
+    option('网络设备','光模块','每条两端各 1 只，核对接口、速率及距离','只',2*n);
+    option('综合布线','光纤跳线','双芯，每端 1 条','条',2*n);
+    option('施工服务','光纤熔接','每条 2 芯 × 2 端，不含备用芯','芯',4*n);
+    notes.push('按独立双芯链路、两端可插光模块估算。共缆、单纤、预端接或收发器方案需调整，核对终端盒及尾纤是否已含。光缆按上联另计，不抵扣前端网线。');
+  }
+  if(o.lift)option('施工服务','高空作业升降车','核实进退场和台班是否已含','台班',o.lift);
   return {rows,notes,net,disks,packs,used}
 }
 function salesRefs(db,p){
@@ -1401,23 +1440,28 @@ function hint(ref){
   return '<details><summary>'+money(ref.median)+' · '+ref.list.length+' 笔</summary>区间 '+money(ref.min)+' 至 '+money(ref.max)+ref.list.map(v=>'<small>'+esc(v.date+' '+v.title)+' · '+v.qty+' × '+money(v.price)+'</small>').join('')+'</details>';
 }
 const fields=[
-['points','监控点位',32,1,10000],['mbps','每路码率 Mbps',4,.1,500],['days','保存天数',30,1,3650],['hours','每天录像小时',24,.1,24],
+['points','监控点位',32,1,10000],['mbps','平均码率 Mbps',4,.1,500],['days','保存天数',30,1,3650],['hours','每天录像小时',24,.1,24],
 ['reserve','存储余量 %',20,0,100],['disk','单盘容量 TB',8,.1,100],['bays','每台盘位',8,1,128],['channels','每台录像通道',32,1,1024],['bandwidth','每台接入 Mbps',256,1,100000],
-['ports','PoE 接入口数',24,1,96],['watts','单点功耗 W',10,.1,300],['budget','每台 PoE 预算 W',300,1,5000],
+['ports','PoE 接入口数',24,1,96],['watts','单点最大功耗 W',10,.1,300],['budget','每台 PoE 预算 W',300,1,5000],
 ['length','平均线长 m',60,.1,500],['waste','线材损耗 %',10,0,100],['box','每箱网线 m',305,1,1000],['rack','机柜高度 U',22,4,60]];
+const extraFields=[
+ ['peak','峰值码率 Mbps',0,0,1000,.1],['longest','最长永久链路 m',0,0,2000,.1],['portLimit','单口终端可用 W',0,0,300,.1],
+ ['poles','新建立杆数',0,0,10000],['boxes','室外设备箱数',0,0,10000],['lift','升降车台班',0,0,3650,.5],
+ ['links','双芯光上联条数',0,0,10000],['fiberLength','每条平均路由 m',0,0,100000,.1]];
 function plan(){
   const saved=project.monitorParams||{},req=project.requirement||'';
   const match=[...req.matchAll(/(\d+)\s*(?:路|台|个)\s*(?:监控|摄像机|摄像头|点位)/g)];
   const defaults={points:match.length===1?+match[0][1]:undefined,days:+req.match(/(?:保存|存储|保留)\s*(\d+)\s*天/)?.[1]||undefined,mbps:+req.match(/(?:码率|每路)\s*(\d+(?:\.\d+)?)\s*Mbps/i)?.[1]||undefined};
-  display('监控智能配单','<p>按集中机房、每点一台 PoE 摄像机估算。请核对预填参数，已有项目参数优先。</p><form id="egForm"><div class="eg-fields">'+fields.map(([k,t,v,min,max])=>'<label>'+t+'<input required type="number" name="'+k+'" min="'+min+'" max="'+max+'" step="'+(min===.1?.1:1)+'" value="'+esc(saved[k]??defaults[k]??v)+'"></label>').join('')+'</div><div class="eg-line"><label><input name="raid" type="checkbox" '+(saved.raid?'checked':'')+'> 每台独立 RAID5</label><button class="btn primary">重新计算</button></div></form><div id="egResult"></div>');
+  display('监控智能配单','<p>按集中机房、每点一台 PoE 摄像机估算。请核对预填参数，已有项目参数优先。</p><form id="egForm"><div class="eg-fields">'+[...fields,...extraFields].map(([k,t,v,min,max,step])=>
+    (k==='peak'?'</div><details class="eg-options"><summary>现场补充 · 峰值、最长线长、室外施工与光纤</summary><p>填 0 表示未提供或不计。补充工程默认不勾选，已含在综合单价内的项目请勿重复加入。</p><div class="eg-fields">':'')+'<label>'+t+'<input required type="number" name="'+k+'" min="'+min+'" max="'+max+'" step="'+(step||(min===.1?.1:1))+'" value="'+esc(saved[k]??defaults[k]??v)+'"></label>').join('')+'</div></details><div class="eg-line"><label><input name="raid" type="checkbox" '+(saved.raid?'checked':'')+'> 每台独立 RAID5</label><button class="btn primary">重新计算</button></div></form><div id="egResult"></div>');
   const form=$('#egForm'),out=$('#egResult');
   form.oninput=()=>out.innerHTML='<p>参数已变化，请重新计算。</p>';
   form.onsubmit=safe(e=>{
-    e.preventDefault();const o=Object.fromEntries(fields.map(([k])=>[k,+form.elements.namedItem(k).value]));o.raid=+form.elements.raid.checked;
+    e.preventDefault();const o=Object.fromEntries([...fields,...extraFields].map(([k])=>[k,+form.elements.namedItem(k).value]));o.raid=+form.elements.raid.checked;
     const {rows,notes}=surveillance(o),refs=salesRefs(db,project);
     const prices=rows.map(x=>refs(x));
     out.innerHTML='<div class="eg-info">'+notes.map(t=>'<p>'+esc(t)+'</p>').join('')+'</div><p>只加入勾选行。已有同名设备默认不选，成交中位价需主动采用。未定价行按 0 元加入。</p>'+
-      table(['选择','设备及规格','数量','历史中位价','采用参考价'],rows.map((x,i)=>'<tr><td>'+check(i,!project.items.some(a=>a.name===x.name))+'</td><td>'+spec(x)+'</td><td>'+x.qty+' '+x.unit+'</td><td>'+hint(prices[i])+'</td><td>'+(prices[i]?'<input type="checkbox" id="egPrice'+i+'">':'—')+'</td></tr>'))+
+      table(['选择','设备及规格','数量','历史中位价','采用参考价'],rows.map((x,i)=>'<tr><td>'+check(i,!x.optional&&!project.items.some(a=>a.name===x.name))+'</td><td>'+(x.optional?'<small>选配 · 请核实承包范围</small>':'')+spec(x)+'</td><td>'+x.qty+' '+x.unit+'</td><td>'+hint(prices[i])+'</td><td>'+(prices[i]?'<input type="checkbox" id="egPrice'+i+'">':'—')+'</td></tr>'))+
       '<div class="eg-line">'+btn('egAdd','加入勾选项')+'</div>';
     $('#egAdd').onclick=safe(()=>{
       const sel=chosen();if(!sel.length)throw Error('请先选择设备。');
@@ -1477,6 +1521,21 @@ function preview(items,title,p,warnings=[]){
     await save({date,mode,title:$('#egName').value,rate:+$('#egTax').value,items:rows,projectId:p?.id});toast('已收录 '+rows.length+' 项成交价格')
   })
 }
+$('#egAudit').onclick=()=>{
+  const issues=quoteChecks(project.items,project.requirement);
+  const entries=issues.map(x=>{
+    const links=x.rows.map(i=>'<button data-line="'+i+'">'+i+' · '+esc(project.items[i-1].name||'空白项')+'</button>').join('');
+    return '<h3>'+esc(x.group)+'</h3><p>'+esc(x.message)+'</p>'+(links?'<div class="eg-audit">'+links+'</div>':'');
+  });
+  display('报价复核 · '+issues.length+' 项提示','<p>内部复核，不随报价单导出。点击行号定位，核对承包范围后再决定是否增补。</p>'+
+    (entries.join('')||'<p>未发现规则覆盖的问题，请按现场和合同继续复核。</p>')+
+    '<p>毛利按报价单价与成本单价同口径估算，不含另加税额。缺失成本按零参与估算。</p>');
+  $$('[data-line]',body).forEach(b=>b.onclick=()=>{
+    dialog.close();
+    const row=$('#quoteRows').rows[+b.dataset.line-1];
+    row.scrollIntoView({block:'center'});row.querySelector('input').focus({preventScroll:true});
+  })
+};
 $('#fixVendor').onclick=()=>{
   const index=new Map(importedProducts.filter(p=>p.origin==='vendor').map(p=>[p.id,p]));
   const changes=[];
