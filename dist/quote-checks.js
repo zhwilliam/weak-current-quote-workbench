@@ -26,12 +26,21 @@ function quoteChecks(items, requirement='', market={}){
   const has=re=>names.some(n=>re.test(n));
   const context=[requirement,...names].join(' ');
   const check=(pattern,label)=>{if(!has(pattern))issue('范围',label)};
-  const scope=market?.scope||'按需求判断';
-  const supply=scope==='仅供货'||(scope==='按需求判断'&&/仅供货|仅设备|不含施工|甲方施工/.test(requirement));
-  const maintenance=scope==='运维服务'||(scope==='按需求判断'&&/运维项目|维护服务|维保项目/.test(requirement));
-  const turnkey=scope==='包工包料'||(scope==='按需求判断'&&/交钥匙|包工包料|总包/.test(requirement));
+  const scope=quoteChecks.resolveScope(requirement,market);
+  const supply=scope==='仅供货',maintenance=scope==='运维服务',turnkey=scope==='包工包料';
+  const place=String(market?.region||'');
+  if(/万山|东澳岛|桂山岛|担杆岛|外伶仃岛|珠海.*海岛/.test(place+' '+requirement)){
+    check(/海运|船运|船费/,'万山各岛项目请核实码头交货与船运，避免到场价重复计取海运。');
+    check(/岛内转运|岛内搬运|二次运输|二次搬运/,'请另核岛内转运、包装及二次进场。海运系数只用于对应的码头间运费。');
+  }
+  if(/珠海|横琴|金湾|香洲|斗门|万山/.test(place)&&!supply){
+    if(/海边|海岛|码头|临海|沿海|滨海|岸线/.test(context))check(/耐候|防腐|盐雾/,'沿海现场请核对箱体、立杆和紧固件防腐要求，以及恶劣天气下的施工安排。');
+    if(/网线|信息点|综合布线/.test(context))check(/链路测试|信息点测试|布线测试|认证测试/,'按图纸核对信息点和链路测试是否已含，敷设工程量与采购损耗分开核算。');
+  }
+  if(has(/施工综合费/)&&has(/安装施工费|升降车|施工调试|安装、布线|布线费|安装调试费/))
+    issue('重复','已有施工综合费，请确认其他安装、布线及登高费用是否已计入。');
   if(supply||turnkey)check(/运输|运杂|物流|配送|装卸/,'按交货地点核实运输、装卸和二次搬运是否已含。');
-  if(supply&&has(/安装费|调试费|安装调试|安装、布线/))issue('范围','当前为仅供货，请核对清单中单列的安装调试费。');
+  if(supply&&has(/安装费|调试费|安装调试|安装、布线|安装施工费|施工综合费/))issue('范围','当前为仅供货，请核对清单中单列的安装调试费。');
   if(turnkey){
     check(/验收|培训|移交/,'核对检测验收、培训及竣工资料移交费用。');
     check(/备件|备品|售后|质保/,'核实质保期、备品备件及售后响应是否已计入综合价。');
@@ -73,4 +82,11 @@ function quoteChecks(items, requirement='', market={}){
     issue('重复','光纤综合项可能已含熔接，请核对单列费用。');
   return findings;
 }
+quoteChecks.resolveScope=function(requirement='',market={}){
+  if(market?.scope&&market.scope!=='按需求判断')return market.scope;
+  if(/仅供货|只供货|仅设备|不含施工|甲方施工/.test(requirement))return '仅供货';
+  if(/交钥匙|包工包料|总包/.test(requirement))return '包工包料';
+  if(/运维项目|维护服务|维保项目|纯运维|仅维保/.test(requirement))return '运维服务';
+  return '按需求判断';
+};
 if(typeof module!=='undefined')module.exports=quoteChecks;

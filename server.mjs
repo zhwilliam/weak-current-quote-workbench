@@ -667,7 +667,10 @@ function parsePriceDocument(doc) {
     if(!line.includes('/row[')) continue;
     const cells=parseOfficeCells(line); const entries=Object.entries(cells); if(!entries.length) continue;
     const values=entries.map(([,v])=>v);
-    if(values.some(v=>/产品型号|设备型号|型号|产品名称|物料名称|设备名称|材料名称|^品名$|^名称$/.test(v)) && values.some(v=>/价格|单价|限价|成本|地核价|渠道价|京东价|供货价|指导价|售价|结算价|代理价/.test(v))){headers=cells;continue}
+    if(values.some(v=>/产品型号|设备型号|型号|产品名称|物料名称|设备名称|材料名称|^品名$|^名称$/.test(v)) && values.some(v=>/价格|单价|限价|成本|地核价|渠道价|京东价|供货价|指导价|售价|结算价|代理价|采购价|进货价/.test(v))){
+      headers=Object.fromEntries(entries.map(([k,v])=>[k,v.normalize('NFKC').replace(/\s|\(元[^)]*\)/g,'')]));
+      continue
+    }
     if(!Object.keys(headers).length) continue;
     // 按模式优先级取列，而不是按表头出现顺序：
     // 报价清单里「设备名称」常排在「型号/规格」左边，按顺序取会漏掉真正的型号列
@@ -678,7 +681,7 @@ function parsePriceDocument(doc) {
       }
       return undefined;
     };
-    const modelCol=findCol([/^产品型号$/,/^设备型号$/,/^型号$/,/^规格型号$/,/^型号\s*[/／]?\s*规格$/,/^规格\s*[/／]\s*型号$/,/^品牌\s*[/／、]?\s*型号(?:规格)?$/,/^(?:产品|设备|规格)?型号[（(]/,/^规格$/]);
+    const modelCol=findCol([/^产品型号$/,/^设备型号$/,/^型号$/,/^规格型号$/,/^型号及规格$/,/^规格及型号$/,/^型号\s*[/／]?\s*规格$/,/^规格\s*[/／]\s*型号$/,/^品牌\s*[/／、]?\s*型号(?:规格)?$/,/^(?:产品|设备|规格)?型号[（(]/,/^规格$/]);
     // 清单里的「设备名称」列：型号列往往只写规格串（DS-2CD3T46WDV3-L｜4MP｜H.265），
     // 靠它判断产品分类会全部掉进「其他设备」，必须把名称也参与分类判断
     const nameCol=findCol([/设备名称/,/产品名称/,/材料名称/,/物料名称/,/品名/,/^名称$/,/系统.*名称/]);
@@ -686,8 +689,9 @@ function parsePriceDocument(doc) {
     const skuCol=findCol([/物料代码/,/物料编码/,/^编码$/,/SKU/i]);
     const category1Col=findCol([/一级大类/,/^大类$/,/产品大类/]);
     const category2Col=findCol([/二级大类/,/^小类$/,/产品小类/,/产品分类/]);
-    const costCol=findCol([/^地核价$/,/普通渠道价格/,/采购价/,/供货价/,/成本价/,/^成本$/,/一般渠道价/,/渠道价/]);
-    const priceCol=findCol([/^京东价$/])||findCol([/安装商指导价/,/^指导价/,/^一般渠道价$/,/用户最低限价/,/最低限价/,/建议零售价/,/销售价/,/市场价/,/含税价/,/售价/,/结算价/,/代理价/,/单价/,/^价格$/,/价格$/]);
+    const costCol=findCol([/^地核价$/,/普通渠道价格/,/(采购|进货|供货|成本)(单价|价|价格)/,/^成本$/,/(一般)?渠道价/,/代理价/]);
+    // 不能把成本单价、施工单价或渠道价当作可对客报价的设备售价。
+    const priceCol=findCol([/^京东价$/,/安装商指导价/,/^指导价/,/用户最低限价/,/最低限价/,/建议零售价/,/^(?:建议|含税|不含税|未税)?(?:销售|零售|市场|报价|对外|设备|产品|材料|结算|售)?(?:价格|单价|价)$/, /^报价$/]);
     const unitCol=findCol([/^单位$/,/计量单位/]);
     const brandCol=findCol([/^品牌$/,/^产品品牌$/,/^设备品牌$/,/^厂家$/,/^厂商$/]);
     const model=(cells[modelCol]||cells[nameCol]||'').replace(/\u00a0/g,' ').trim(),description=(cells[descCol]||'').trim();
@@ -695,7 +699,7 @@ function parsePriceDocument(doc) {
     const sku=(cells[skuCol]||'').trim(),category1=(cells[category1Col]||'').trim(),category2=(cells[category2Col]||'').trim();
     const brand=(cells[brandCol]||'').trim();
     const classification=[category1,category2].filter(Boolean).join(' / '),spec=[description,classification,brand?`品牌：${brand}`:'',sku?`物料代码：${sku}`:''].filter(Boolean).join('；');
-    const cost=numeric(cells[costCol]),price=numeric(cells[priceCol])||cost;
+    const cost=quoteNumber(cells[costCol],'元'),price=quoteNumber(cells[priceCol],'元');
     if(!model || /^【.*】$/.test(model) || /系列】$/.test(model) || ((!cost&&!price)&&!sku)) continue;
     // 案例清单里混着施工费、辅材汇总和说明行；只有价格表条目照单全收，
     // 案例来源只收「有型号特征」的行（字母与数字组合），否则产品库会被施工费灌满
@@ -715,7 +719,7 @@ function parsePriceDocument(doc) {
       ...vendorFields(brand,rawModel||(embedded?model:''),fallbackName,category),description,
       id:'vendor-'+crypto.createHash('sha1').update(productKey(model)).digest('hex').slice(0,16),
       category,name:model,spec:(spec||friendlyName).slice(0,500),unit:(cells[unitCol]||unitFromProduct(categoryText,description)),sku,
-      cost,price,priceMissing:!cost&&!price,source:doc.name,sheet,updatedAt:doc.indexedAt||doc.modifiedAt,sourceIndexedAt:doc.indexedAt||0,sourceModifiedAt:doc.modifiedAt||0
+      cost,price,priceMissing:!price,saleColumn:headers[priceCol]||'',source:doc.name,sheet,updatedAt:doc.indexedAt||doc.modifiedAt,sourceIndexedAt:doc.indexedAt||0,sourceModifiedAt:doc.modifiedAt||0
     });
   }
   return products;
@@ -921,30 +925,58 @@ function findCatalogProduct(model='', name='') {
   return nameKey.length>=8?catalog.products.find(p=>productKey(p.name)===nameKey):null;
 }
 
+function quoteHeader(v){
+  return String(v??'').normalize('NFKC').replace(/\s|\(元[^)]*\)/g,'');
+}
+function listPatterns(){
+  return {
+    name:[/^(设备\/项目名称|名称|设备名称|项目名称|产品名称|材料名称|品名|货品名称|清单名称)$/,/设备名称|项目名称|产品名称|材料名称/],
+    model:[/^(产品型号|设备型号|规格型号|型号及规格|规格及型号|型号[/、]?规格|规格[/、]型号|型号|品牌[/、]?型号(?:规格)?)$/,/^规格$/],
+    brand:[/^(产品|设备)?品牌$/,/^(厂家|厂商)$/],
+    qty:[/^(数量|工程量|采购数量|清单数量|设备数量|成交数量)(?:\(.+\))?$/],
+    unit:[/^(单位|计量单位)$/],
+    price:[/^(设备|材料|产品)(含税|未税|不含税)?单价$/,/^(?:含税|未税|不含税)?(?:报价|销售|成交)?(?:单价|价格)$/, /^(含税|未税|不含税)?综合单价$/],
+    labor:[/^(施工|安装|人工|安装调试|施工安装|安装施工)单价$/],
+    total:[/^(设备|材料)合价$/, /^(?:含税|未税|不含税|综合)?(?:合价|总价|金额|总金额)$/]
+  };
+}
 function parseCaseDocument(doc, opts = {}) {
   const items=[];let sheet='';let section='';let headers={};let currentRow=null;let cells={};
-  const findCol=(patterns)=>Object.entries(headers).find(([,v])=>patterns.some(p=>p.test(String(v))))?.[0];
+  const patterns=listPatterns();
+  const findCol=tests=>{
+    for(const re of tests){
+      const hit=Object.entries(headers).find(([,v])=>re.test(v));
+      if(hit)return hit[0];
+    }
+  };
   const consume=(row)=>{
     if(!Object.keys(row).length)return;
-    const values=Object.values(row);
-    if(values.some(v=>/^名称$|设备名称|项目名称|产品名称|材料名称|^品名$/.test(v))&&values.some(v=>/数量/.test(v))){headers=row;section='';return}
+    const values=Object.values(row).map(quoteHeader);
+    if(values.some(v=>patterns.name.some(re=>re.test(v)))&&values.some(v=>patterns.qty.some(re=>re.test(v)))){
+      headers=Object.fromEntries(Object.entries(row).map(([k,v])=>[k,quoteHeader(v)]));section='';return
+    }
     if(!Object.keys(headers).length)return;
-    const nameCol=findCol([/^名称$/,/设备名称/,/项目名称/,/产品名称/,/材料名称/,/品名/]);
-    const brandCol=findCol([/^(?:产品|设备)?品牌$/]);const modelCol=findCol([/^(?:产品型号|设备型号|规格型号|型号\s*[/／]?\s*规格|型号|品牌\s*[/／、]?\s*型号(?:规格)?)$/])||findCol([/^规格$/]);const descCol=findCol([/技术参数/,/规格参数/,/参数/,/说明/]);
-    const qtyCol=findCol([/数量/]);const unitCol=findCol([/^单位$/,/计量单位/]);
-    const deviceCol=findCol([/设备单价/,/材料单价/,/含税单价/,/^单价/,/价格/]);const laborCol=findCol([/施工单价/,/安装单价/,/人工单价/]);
+    const {name:nameCol,brand:brandCol,model:modelCol,qty:qtyCol,unit:unitCol,price:deviceCol,labor:laborCol,total}=Object.fromEntries(Object.entries(patterns).map(([k,v])=>[k,findCol(v)]));
+    const descCol=findCol([/技术参数/,/规格参数/,/参数/,/说明/]);
     // 仅附件场景需要合价：用于「只有合价没有单价」的清单反算单价，不影响产品库抽取
-    const totalCol=opts.withLineTotal?findCol([/合价/,/金额/,/总价/]):undefined;
-    const name=String(row[nameCol]||'').trim();const qty=numeric(row[qtyCol]);const unit=String(row[unitCol]||'').trim();
-    if(name&&!qty&&!unit&&!/合计|小计|税点|税额|利润/.test(name)){section=name;return}
-    if(!name||qty<=0||/合计|小计|税点|税额|利润/.test(name))return;
+    const totalCol=opts.withLineTotal?total:undefined;
+    const name=String(row[nameCol]||'').trim(),unit=String(row[unitCol]||'').trim(),qty=quoteNumber(row[qtyCol],unit);
+    if(!name||/合计|小计|总计|税点|税额|利润|价税合计/.test(name))return;
+    if(!unit&&![qtyCol,modelCol,deviceCol,laborCol,totalCol].some(c=>String(row[c]??'').trim())){section=name;return}
+    if(!qty&&!opts.withLineTotal)return;
     const brand=String(row[brandCol]||'').trim(),model=String(row[modelCol]||'').trim(),desc=String(row[descCol]||'').trim();
-    const deviceUnit=numeric(row[deviceCol]),laborUnit=numeric(row[laborCol]);const vendor=findCatalogProduct(model,name);
+    const deviceUnit=quoteNumber(row[deviceCol],'元'),laborUnit=quoteNumber(row[laborCol],'元');
+    const vendor=opts.withLineTotal?null:findCatalogProduct(model,name);
     const deviceCost=vendor&&Number(vendor.cost)>0?Number(vendor.cost):deviceUnit;
     const devicePrice=vendor&&Number(vendor.price)>0?Number(vendor.price):deviceUnit;
     const source=vendor?`厂家资料：${vendor.source}；施工参考：${doc.name}`:`历史案例：${doc.name}`;
-    const lineTotal=totalCol?numeric(row[totalCol]):undefined;
-    items.push({category:caseCategory(section,sheet,name),name,brand,model,description:desc,spec:vendorFields(brand,model,name,'').quoteSpec,unit:unit||'项',qty,cost:deviceCost,price:devicePrice+laborUnit,deviceUnit,laborUnit,source,explicitZero:deviceCol!=null && /^[¥￥]?0+(?:\.0+)?$/.test(String(row[deviceCol]??"").trim()),...(totalCol?{lineTotal}:{})});
+    const lineTotal=totalCol?quoteNumber(row[totalCol],'元'):undefined;
+    const explicitZero=/^¥?\s*0+(?:\.0+)?\s*元?$/.test(String(row[deviceCol]??'').normalize('NFKC').trim());
+    const combined=/综合/.test(headers[deviceCol]);
+    const deviceTotal=/^(设备|材料)/.test(headers[totalCol]);
+    const invalidPrice=!!String(row[deviceCol]??'').trim()&&!deviceUnit&&!explicitZero;
+    const spec=vendorFields(brand,model,name,'').quoteSpec;
+    items.push({category:caseCategory(section,sheet,name),name,brand,model,description:desc,spec,unit:unit||'项',qty,cost:deviceCost,price:devicePrice+(combined?0:laborUnit),deviceUnit,laborUnit,source,explicitZero,combined,invalidPrice,deviceTotal,...(totalCol?{lineTotal}:{})});
   };
   const flush=()=>{if(currentRow!==null)consume(cells);currentRow=null;cells={}};
   for(const raw of String(doc.text||'').split(/\r?\n/)){
@@ -979,7 +1011,7 @@ function findBestCase(query) {
 
 function projectCounts(text='') {
   const total=Number(text.match(/(\d+)\s*(?:个|路|台)?\s*点位/)?.[1]||0);
-  const high=Number(text.match(/(?:含|其中)?\s*(\d+)\s*(?:个|路|台)?\s*(?:高空|高空抛物)[^，。；]*(?:摄像头|摄像机|点位)?/)?.[1]||0);
+  const high=Number(text.match(/(?:含|其中)?\s*(\d+)\s*(?:个|路|台)?\s*高空抛物[^，。；]*(?:摄像头|摄像机|点位)?/)?.[1]||0);
   return {total,high,normal:total&&high<=total?total-high:0};
 }
 
@@ -1030,23 +1062,25 @@ function normalizeAiQuote(parsed) {
   items=items.map(x=>({
     category:String(x.category||x.system||x.type||x['分类']||x['系统']||'其他'),
     name:String(x.name||x.product||x.item||x['名称']||x['设备名称']||x['项目名称']||'待确认项目'),
-    spec:String(x.spec||x.model||x.description||x['规格']||x['型号']||x['技术参数']||''),
+    spec:vendorFields(x.brand||x['品牌'],x.model||x['型号']||x.spec||x['规格'],'','').quoteSpec,
+    originalSpec:String(x.model||x['型号']||x.spec||x['规格']||''),
     unit:String(x.unit||x['单位']||'项'),qty:quoteNumber(x.qty??x.quantity??x['数量'],String(x.unit||x['单位']||'')),
     cost:numeric(x.cost??x.cost_price??x['成本价']),price:numeric(x.price??x.unit_price??x['报价单价']??x['单价']),
     source:String(x.source||x['来源']||'AI建议'),
-    reason:String(x.reason||x['理由']||x.remark||x['备注']||x.note||'')
+    reason:[x.reason||x['理由']||x.remark||x['备注']||x.note,x.description||x['技术参数']].filter(Boolean).join(' · ')
   })).filter(x=>x.name);
   return {summary,calculations,assumptions,items,risks,questions};
 }
 
-function fallbackQuote(requirement='') {
+function fallbackQuote(requirement='',market={}) {
   const findQty=(patterns)=>{for(const pattern of patterns){const m=requirement.match(pattern);if(m)return Number(m[1])||0}return 0};
   const counts=projectCounts(requirement);
   const cameras=counts.total||findQty([/(\d+)\s*(?:个|台|路)?\s*(?:监控|摄像头|摄像机)/i,/(?:监控|摄像头|摄像机)\s*(\d+)/i]);
-  const high=counts.high;
+  const high=Math.min(counts.high,cameras);
   const aps=findQty([/(\d+)\s*(?:个|台|只)?\s*(?:AP|无线AP)/i,/(?:AP|无线AP)\s*(\d+)/i]);
   const items=[];
   const add=(category,name,spec,unit,qty,source='工程规则兜底')=>items.push({category,name,spec,unit,qty:Math.max(1,Math.round(qty||1)),cost:0,price:0,source});
+  if(market?.scope==='运维服务')return {items:[{category:'运维与租赁',name:'监控巡检维护',spec:'服务范围及频次待确认',qty:0,price:0,cost:0,unit:'点·月',optional:true}],summary:'运维范围待核对，请按合同确认维护点数和计费月数。',questions:['是否包含备件更换、专线及驻场费用？'],risks:[]};
   if(cameras){
     if(high)add('视频监控','高空抛物专用网络摄像机（型号待选）','变焦镜头、识别范围、安装高度及防护等级待确认','台',high,'需求数量识别');
     if(cameras-high>0)add('视频监控','红外网络摄像机（型号待选）','清晰度、焦距、室内/室外及防护等级待现场确认','台',cameras-high,'需求数量识别');
@@ -1074,6 +1108,11 @@ function fallbackQuote(requirement='') {
     items.push({category:'施工服务',name:'安装、布线及系统调试',spec:'设备安装、线路施工、调试、测试及交付',unit:'项',qty:1,cost:0,price:0,source:'规则兜底'});
   }
   if(!items.length)add('其他','待确认弱电工程项目','暂未识别到标准工程量，请补充系统类型、数量和施工范围','项',1);
+  for(const x of items){
+    if(x.source!=='需求数量识别'&&x.category!=='无线网络')x.optional=true;
+    if(/监控级硬盘|网络硬盘录像机|立杆及基础|室外防水盒|待确认弱电工程/.test(x.name))x.qty=0;
+  }
+  if(market?.scope==='仅供货')for(let i=items.length-1;i>=0;i--)if(items[i].category==='施工服务')items.splice(i,1);
   return {summary:`AI返回格式不完整，已按弱电工程规则生成 ${items.length} 项可继续编辑的兜底清单。价格暂置为0，请从厂家产品库选型并复核。`,items,risks:['设备型号、PoE功率、存储容量和施工工程量尚未确认，不能直接作为最终报价。'],questions:['监控点位是室内还是室外，需要多少天录像存储？','摄像机清晰度、焦距和夜视方式有什么要求？','网线距离、机柜位置、取电条件和高空施工环境如何？']};
 }
 
@@ -1441,28 +1480,39 @@ function priceIndex(){
   const index=new Map();
   for(const p of mergedProducts()){
     if(!(p.cost>0||p.price>0))continue;
-    const keys=new Set(['n:'+productKey(p.name),...modelKeys([p.sku,p.name].join(' ')).map(x=>'m:'+x)]);
+    const keys=new Set(['n:'+productKey(p.name)]);
+    if(p.sku)keys.add('s:'+productKey(p.sku));
+    // 使用完整型号，避免将版本、镜头焦距等后缀丢掉。物料编码另建索引。
+    const full=p.model||p.name;
+    if(modelKeys(full).length===1&&!/适用|兼容|适配于/.test(p.name)){
+      keys.add('m:'+productKey(full));
+      if(p.quoteSpec)keys.add('m:'+productKey(p.quoteSpec));
+    }
     for(const k of keys){if(!index.has(k))index.set(k,[]);index.get(k).push(p)}
   }
   return index;
 }
 function reliableProduct(x,index){
-  const codes=modelKeys([x.model,x.spec,x.name].join(' '));
-  const named=index.get('n:'+productKey(x.name))||[];
-  const compatible=p=>unitKey(p.unit)===unitKey(x.unit) && !!unitKey(x.unit);
-  if(named.length===1 && compatible(named[0]) && (!x.spec||productKey(named[0].spec)===productKey(x.spec)))return named[0];
-  if(codes.length!==1)return null;
-  const hits=(index.get('m:'+codes[0])||[]).filter(compatible).filter(p=>{
-    const sku=productKey(p.sku);
-    return sku?sku===productKey(codes[0]):modelKeys(p.name).length===1 && !/适用|兼容|适配于/.test(p.name)
-  });
+  if(x.laborOnly||!unitKey(x.unit))return null;
+  const compatible=p=>unitKey(p.unit)===unitKey(x.unit)&&(!x.brand||!p.brand||productKey(p.brand)===productKey(x.brand));
+  const named=(index.get('n:'+productKey(x.name))||[]).filter(compatible);
+  // 用户自行维护的规格可能含逗号、竖线等分隔符，完整匹配后沿用原文。
+  const original=productKey(x.originalSpec||x.model);
+  if(original&&named.length===1&&named[0].origin==='user'&&productKey(named[0].spec)===original)return named[0];
+  const model=productKey(x.model||x.spec);
+  if(!model&&original)return null;
+  if(named.length===1&&(!model||productKey(named[0].spec)===model||productKey(named[0].quoteSpec)===model))return named[0];
+  if(!model||/适用|兼容|适配于|安装费|施工费|安装调试/.test([x.name,x.spec].join(' ')))return null;
+  const hits=[...new Set([...(index.get('m:'+model)||[]),...(index.get('s:'+model)||[])])].filter(compatible);
   return hits.length===1?hits[0]:null;
 }
+// 报价列不能按普通文本提取首个数字，如「80~120」「待定，约 5 台」均需复核。
 function quoteNumber(v,unit=''){
-  let t=String(v??'').normalize('NFKC').trim().replace(/^[¥￥]\s*/,'');
-  if(unit&&t.endsWith(unit))t=t.slice(0,-unit.length).trim();
-  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(t))return 0;
-  const n=Number(t.replaceAll(',',''));return Number.isFinite(n)?n:0;
+  let text=String(v??'').normalize('NFKC').trim().replace(/^¥\s*/,'');
+  unit=String(unit||'').normalize('NFKC').trim();
+  if(unit&&text.endsWith(unit))text=text.slice(0,-unit.length).trim();
+  if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text))return 0;
+  const n=Number(text.replaceAll(',',''));return Number.isFinite(n)?n:0;
 }
 function reconcileList(result,records,fallback){
   const rows=[];
@@ -1473,8 +1523,15 @@ function reconcileList(result,records,fallback){
       const qty=quoteNumber(x.qty),price=quoteNumber(x.deviceUnit);
       const locked=price>0||x.explicitZero===true;
       const source='清单 '+r.name+' 第'+(i+1)+'项';
-      rows.push({name:x.name,unit:x.unit||'项',category:x.category||'其他',model:x.model||'',spec:x.model||x.brand?vendorFields(x.brand,x.model,x.name,'').quoteSpec:x.spec||'',qty,cost:0,price,locked,source,
-        reason:[x.priceSource, x.laborUnit>0?'原表另列施工单价 '+x.laborUnit+' 元，请核对是否另计':'',x.explicitZero?'原表单价为零，已保留':''].filter(Boolean).join('；')});
+      const spec=x.model||x.brand?vendorFields(x.brand,x.model,x.name,'').quoteSpec:x.spec||'';
+      const labor=quoteNumber(x.laborUnit);
+      // 旧附件缓存缺少设备合价与综合合价标识，反算后的施工费不要默认再次加入。
+      const oldCombined=x.combined==null&&(!!x.priceSource||/综合/.test(r.columns?.price||''));
+      const separate=labor>0&&!x.combined&&!x.laborAmbiguous&&!oldCombined;
+      rows.push({name:x.name,unit:x.unit||'项',category:x.category||'其他',brand:x.brand||'',model:x.model||'',spec,qty,cost:0,price,locked,source,invalidPrice:x.invalidPrice,
+        reason:[x.priceSource,labor>0?'另列施工单价 '+labor+' 元':'',x.explicitZero?'原表单价为零，已保留':'',x.invalidPrice?'原表单价无法确认，请核对':''].filter(Boolean).join('；')});
+      if(labor>0)rows.push({name:x.name+'安装施工费',unit:x.unit||'项',category:'施工服务',spec,qty,cost:0,price:labor,locked:true,laborOnly:true,optional:!separate,source:source+' · 施工单价',
+        reason:separate?'原表独立施工单价，按设备数量计算。':'可能已包含在综合单价或合价内，默认不勾选，请核对。'});
     });
   }
   if(!rows.length)return;
@@ -1482,19 +1539,22 @@ function reconcileList(result,records,fallback){
   const extra=fallback?[]:result.items.filter(x=>!names.has(productKey(x.name))&&!modelKeys(x.spec).some(m=>models.has(m)));
   for(const x of extra){x.optional=true;x.reason='清单外建议，请核对是否重复。'+(x.reason||'')}
   result.items=[...rows,...extra];
-  result.summary='依据附件已解析的 '+rows.length+' 行逐项列出，另有 '+extra.length+' 项清单外建议，默认不勾选。'+(fallback?'':' 模型分析仅供参考。');
-  if(rows.some(x=>x.laborUnit||x.reason.includes('施工单价')))result.risks.push('原表含独立施工单价，未自动并入设备单价，请复核施工费用。');
+  const workers=rows.filter(x=>x.laborOnly);
+  result.summary='依据附件已解析的 '+(rows.length-workers.length)+' 行逐项列出，另有 '+extra.length+' 项清单外建议，默认不勾选。'+(fallback?'':' 模型分析仅供参考。');
+  if(workers.length)result.risks.push('原表施工单价按独立施工行列出，可能已包含在综合报价中的行默认不勾选。请检查施工范围。');
 }
 async function enrichItems(items){
   const index=priceIndex();
   let catalogHits=0,catalogOverrides=0,costPriced=0,unpriced=0,manual=0,locked=0;
   for(const x of items){
     const p=reliableProduct(x,index);
+    if(p?.origin==='user'&&x.originalSpec&&productKey(x.originalSpec)===productKey(p.spec))x.spec=p.spec;
+    delete x.originalSpec;
     const old=x.price;
     x.cost=Number(p?.cost)>0?Number(p.cost):0;
     if(p?.costOverridden||p?.origin==='user')manual++;
     if(x.locked){locked++;continue}
-    if(!p?.price||!(p.price>0)){
+    if(x.invalidPrice||!p?.price||!(p.price>0)){
       if(old>0)x.reason=[x.reason,'模型建议 '+old+' 元，未核实，未计入报价'].filter(Boolean).join('；');
       x.price=0;unpriced++;
       if(x.cost>0)costPriced++;
@@ -2084,6 +2144,7 @@ async function analyzeDwgFile(file, dir) {
 // ---- Excel 清单 ----
 // 表头识别：复用 parseCaseDocument 的判定口径，但额外回传"真实列名"供人工核对
 function detectListHeader(text = '') {
+  const patterns=listPatterns();
   // 必须按 Sheet 分区聚合：不同 Sheet 的同一行号若合并，表头列名会被后一个 Sheet 覆盖
   const sheets = [];
   let cur = { rowsByNo: {}, loose: [] };
@@ -2097,7 +2158,7 @@ function detectListHeader(text = '') {
     } else if (line.includes('/row[')) {
       const cells = parseOfficeCells(line);
       const values = Object.values(cells || {});
-      if (values.some((v) => /^名称$|设备名称|项目名称|产品名称/.test(v)) && values.some((v) => /数量/.test(v))) {
+      if (values.some((v) => patterns.name.some(re=>re.test(quoteHeader(v)))) && values.some((v) => patterns.qty.some(re=>re.test(quoteHeader(v))))) {
         cur.loose.push(cells);
       }
     }
@@ -2108,51 +2169,23 @@ function detectListHeader(text = '') {
     .map((s) => [...Object.values(s.rowsByNo).filter(Boolean), ...s.loose])
     .filter((r) => r.length)
     .sort((a, b) => b.length - a.length);
-  // 只在「表头行」里取列名：该行需含 3 个以上列名特征，避免规格描述里的
-  // 「数量≥24个」被当成数量列（实测发生过）
+  // 回执和实际导入共用列名映射，避免规格描述里的「数量≥24个」被当成数量列。
   const headerCells = new Set();
   for (const rows of sheetsRows) {
     const headerRow = rows.find((row) => {
       if (!row || typeof row !== 'object') return false;
       const vals = Object.values(row).map((v) => String(v));
-      const hits = vals.filter((v) => /^(序号|名称|设备名称|项目名称|产品名称|型号|规格型号|品牌|单位|数量|单价|合价|金额|合计|备注|技术参数|规格参数)$/.test(v.trim())).length;
-      return hits >= 3;
+      return vals.some(v=>patterns.name.some(re=>re.test(quoteHeader(v))))&&vals.some(v=>patterns.qty.some(re=>re.test(quoteHeader(v))));
     });
     if (headerRow) {
       for (const v of Object.values(headerRow)) headerCells.add(String(v).trim());
       break;
     }
   }
-  const pickFrom = (pool, patterns) => {
-    for (const v of pool) if (patterns.some((p) => p.test(v))) return v;
-    return '';
-  };
-  const pick = (patterns) => {
-    const fromHeader = pickFrom([...headerCells], patterns);
-    if (fromHeader) return fromHeader;
-    // 表头没命中时退回全表扫描（但排除过长的规格描述文本）
-    for (const rows of sheetsRows) {
-      for (const row of rows) {
-        if (!row || typeof row !== 'object') continue;
-        for (const v of Object.values(row)) {
-          const s = String(v).trim();
-          if (s.length > 16) continue;
-          if (patterns.some((p) => p.test(s))) return s;
-        }
-      }
-    }
-    return '';
-  };
-  return {
-    name: pick([/^名称$/, /设备名称/, /项目名称/, /产品名称/, /材料名称/, /品名/]),
-    model: pick([/规格型号/, /设备型号/, /^型号$/, /产品型号/, /规格/]),
-    brand: pick([/品牌/, /厂家/, /厂商/]),
-    qty: pick([/数量/, /^数\s*量$/]),
-    unit: pick([/^单位$/, /计量单位/]),
-    price: pick([/设备单价/, /材料单价/, /^单价/, /价格/, /含税单价/]),
-    labor: pick([/施工单价/, /安装单价/, /人工单价/]),
-    total: pick([/金额/, /合价/, /总价/]),
-  };
+  return Object.fromEntries(Object.entries(patterns).map(([key,tests])=>{
+    for(const re of tests)for(const v of headerCells)if(re.test(quoteHeader(v)))return [key,v];
+    return [key,''];
+  }));
 }
 
 async function analyzeListFile(file, name) {
@@ -2163,8 +2196,15 @@ async function analyzeListFile(file, name) {
   // 只有合价、没有单价的清单：按 合价÷数量 反算，并标记来源，避免被当成原表价格
   let derivedPriceCount = 0;
   for (const it of items) {
-    if (!it.explicitZero && !(Number(it.deviceUnit) > 0) && Number(it.lineTotal) > 0 && Number(it.qty) > 0) {
-      it.deviceUnit = Math.round((Number(it.lineTotal) / Number(it.qty)) * 100) / 100;
+    if(!it.deviceTotal&&it.laborUnit>0&&it.lineTotal>0&&it.qty>0){
+      // 只有总合价时不能确定其中是否包含施工费，不能再叠加施工单价。
+      it.laborAmbiguous=!(it.deviceUnit>0||it.explicitZero)||Math.abs((it.deviceUnit+it.laborUnit)*it.qty-it.lineTotal)>0.01;
+    }
+    if (!it.invalidPrice && !it.explicitZero && !(Number(it.deviceUnit) > 0) && Number(it.lineTotal) > 0 && Number(it.qty) > 0) {
+      // 如 100 元 / 3 件，单价截到分会使原表合价少一分。保留可复算的精度。
+      const unit=Number(it.lineTotal)/Number(it.qty);
+      const cents=Number(unit.toFixed(2));
+      it.deviceUnit = cents>0&&Math.abs(cents*it.qty-it.lineTotal)<0.005?cents:Number(unit.toFixed(8));
       it.price = it.deviceUnit;
       it.priceSource = '按合价÷数量反算';
       derivedPriceCount++;
@@ -2176,6 +2216,8 @@ async function analyzeListFile(file, name) {
   const byCategory = {};
   for (const it of items) byCategory[it.category] = (byCategory[it.category] || 0) + 1;
   const warnings = [];
+  if(missingQty)warnings.push(missingQty+' 条数量待核，已保留明细，未计入金额');
+  if(items.some(x=>x.laborUnit>0))warnings.push('存在独立施工单价，综合价已含或合价不明确时请核对');
   if (!columns.model) warnings.push('没认出「型号」列，型号可能缺失');
   if (!columns.price) warnings.push('没认出「单价」列，价格可能读不到');
   if (derivedPriceCount > 0) warnings.push(`${derivedPriceCount} 条单价由「合价÷数量」反算`);
@@ -2189,7 +2231,10 @@ async function analyzeListFile(file, name) {
       rowCount: items.length,
       missingPrice, missingModel, missingQty, derivedPriceCount,
       byCategory,
-      totalAmount: items.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.deviceUnit) || 0), 0),
+      totalAmount: items.reduce((sum,it)=>{
+        const cents=v=>{const n=it.qty*v*100;return Math.round(n+Math.min(n*Number.EPSILON*2,1e-6))};
+        return sum+cents(it.deviceUnit)+(it.combined||it.laborAmbiguous?0:cents(it.laborUnit));
+      },0)/100,
     },
     warning: items.length ? warnings.join('；') : '没有识别出设备行。请确认表头含「设备名称」和「数量」两列，或把表格整理成标准清单后重试。',
   };
@@ -2558,9 +2603,11 @@ async function api(req, res, url) {
     // 有附件时不走案例模板：模板会整体替换清单，导致附件信息完全不参与
     // Historical cases only supply context.
     const docs=relevantDocuments(query);
+    const scope=quoteChecks.resolveScope(body.requirement,body.market);
+    const market={...body.market,scope};
     const context=docs.map(d=>`【${d.kind==='price'?'设备价格资料':d.kind==='case'?'历史报价案例':'参考资料'}：${d.name}】\n${relevantSnippet(d,query)}`).join('\n\n');
     const system=`你是弱电工程报价助手，按“先测算、后选型、再报价”的方法生成可人工复核的报价建议，推理过程必须可追溯。
-面向中国大陆弱电项目，使用人民币。优先采用项目采购文件、当地适用计价依据、厂家国内版资料及已确认的本地报价。未提供的地方人工、取费、税率和市场价不得猜测，其他地区案例不能直接作为本地成交价。交货、安装、培训、平台接入、现场维保按合同边界核对。仅供货不追加施工；纯运维不按整套新建计量。专线租赁、巡检、云服务区分一次性和周期性费用；按条·月或点·月报价时列明数量与月数，不能再乘一次服务期。甲方直付、质保已含的项目不要重复计价。
+面向中国大陆弱电项目，使用人民币。珠海项目把万山各岛码头间海运、货物包装、岛内转运和人员二次进场分开核对，内陆项目不得附加海岛费率。按根计算线路路由及两端预留，设计已含预留不得重复增加，材料损耗不能直接计入安装工程量。对接清单分清工日、项、芯、米、箱和点。采购限价和定额人工指数不得作为成交价或工人日薪。优先采用项目采购文件、当地适用计价依据、厂家国内版资料及已确认的本地报价。未提供的地方人工、取费、税率和市场价不得猜测，其他地区案例不能直接作为本地成交价。交货、安装、培训、平台接入、现场维保按合同边界核对。仅供货不追加施工；纯运维不按整套新建计量。专线租赁、巡检、云服务区分一次性和周期性费用；按条·月或点·月报价时列明数量与月数，不能再乘一次服务期。甲方直付、质保已含的项目不要重复计价。
 工作流程：
 1. 需求解析：提取给定条件；需求未给的工程参数（主码流码率、帧率、编码格式、供电方式、录像策略、存储方式、上墙模式等）采用行业默认值，并在 assumptions 中逐条声明取值与理由（如“400万H.265按4Mbps、25fps，画质与容量平衡点”）。
 2. 工程测算（calculations，必须写出计算过程，这是选型依据）：
@@ -2571,7 +2618,7 @@ async function api(req, res, url) {
 3. 选型拆项：按系统分类（前端设备/存储设备/网络设备/上墙显示/机房配套/平台软件/施工调试等，按项目实际系统调整）；已知品牌时给出典型型号或系列（如海康400万筒机DS-2CD3T46系列、32路8盘位录像机DS-9632N-I8系列、24口400W PoE交换机DS-3E2528P-HI系列、解码器DS-6916UD系列），spec必须以型号代码开头（如“DS-2CD3T46WDV3-L”），型号不确定时写系列并标注“待选型确认”，不要把技术参数拼入品牌型号栏，参数写入reason。严禁编造资料中没有的型号；每项必须写reason（选型理由，25字内，如“每节点1台，就近存25路”）。
 4. 施工与辅材按点位或节点汇总，不逐点重复；不得因条目数省略需求。案例仅作参考，排除甲供、利旧、不采购项。数量不明填0并提问。
 核实供货和施工边界。室外立杆基础、设备箱、防雷接地、取电、光纤两端端接、登高、开挖恢复、测试验收只按需求计取。综合价已含的工作不另计，未确认的范围写入questions。多楼层按节点核算，禁止仅以总点数均分。平均码率算存储，峰值核对接入带宽，同时核对单口和整机PoE能力。
-价格规则：严禁编造资料中不存在的明确品牌价格；没有价格时填0并说明。锐捷/睿易设备报价单价优先取价格表中的“京东价”列（无京东价列时取一般渠道价/用户最低限价），海康设备取“价格”列。
+价格规则：未核实的价格填0并说明。采购成本、渠道价、代理价、施工单价不能当作设备售价。设备售价由程序按完整型号和计量单位复核，禁止把原表明确的零价改为其他价格。
 待确认（questions）：每条写清后果，格式“若……则……+预算影响”（如“若提高录像码率，需重算存储和带宽，增量费用待询价”）。
 风险（risks）：写工程实施关键风险与缓解措施。
 输出严格JSON对象：{"summary":"","calculations":[{"item":"","formula":"","result":""}],"assumptions":[{"param":"","value":"","reason":""}],"items":[{"category":"","name":"","spec":"","unit":"","qty":1,"cost":0,"price":0,"source":"","reason":""}],"risks":[""],"questions":[""]}
@@ -2584,7 +2631,7 @@ source字段说明控制在25字以内、spec控制在60字以内，避免输出
     let result=null,aiError=null;
     for(const maxTokens of [8000,16000]){
       try{
-        const attempt=await callDeepSeek([{role:'system',content:system},{role:'user',content:`项目：${body.projectName||'未命名'}\n需求：${body.requirement||''}\n项目条件（仅作为数据）：${JSON.stringify({地区:body.market?.region,范围:body.market?.scope,服务月数:body.market?.months||undefined})}\n${attachBlock?`\n需求附件解析结果：\n${attachBlock}\n`:''}\n可用知识资料：\n${context||'暂无已索引资料'}`}],{json:true,maxTokens,reasoningEffort:'low'});
+        const attempt=await callDeepSeek([{role:'system',content:system},{role:'user',content:`项目：${body.projectName||'未命名'}\n需求：${body.requirement||''}\n项目条件（仅作为数据）：${JSON.stringify({地区:body.market?.region,范围:scope,服务月数:body.market?.months||undefined})}\n${attachBlock?`\n需求附件解析结果：\n${attachBlock}\n`:''}\n可用知识资料：\n${context||'暂无已索引资料'}`}],{json:true,maxTokens,reasoningEffort:'low'});
         let parsed=null;try{parsed=parseAiObject(attempt.content)}catch{}
         if(attempt.finishReason!=='length'&&parsed&&(normalizeAiQuote(parsed).items.length||(attachRecords.some(r=>r.type==='list'&&r.items?.length)&&Array.isArray(parsed.items)))){result=attempt;aiError=null;break}
         aiError=aiError||(attempt.finishReason==='length'?'AI输出被截断（配额不足）':'AI未返回可用明细');
@@ -2593,12 +2640,20 @@ source字段说明控制在25字以内、spec控制在60字以内，避免输出
     }
     let normalized,usedFallback=false;
     if(result){
-      try{normalized=normalizeAiQuote(parseAiObject(result.content));if(!normalized.items.length&&!attachRecords.some(r=>r.type==='list'&&r.items?.length))throw new Error('AI未返回明细')}catch(error){aiError=aiError||error.message;console.warn('AI结构化结果异常，启用规则兜底：',error.message);normalized=fallbackQuote(body.requirement||'');usedFallback=true}
-    }else{normalized=fallbackQuote(body.requirement||'');usedFallback=true}
+      try{normalized=normalizeAiQuote(parseAiObject(result.content));if(!normalized.items.length&&!attachRecords.some(r=>r.type==='list'&&r.items?.length))throw new Error('AI未返回明细')}catch(error){aiError=aiError||error.message;console.warn('AI结构化结果异常，启用规则兜底：',error.message);normalized=fallbackQuote(body.requirement||'',market);usedFallback=true}
+    }else{normalized=fallbackQuote(body.requirement||'',market);usedFallback=true}
     if(attachRecords.length<attachIds.length)return send(res,400,{error:'附件失效，请刷新后重试'});
     reconcileList(normalized,attachRecords,usedFallback);
+    if(scope==='仅供货'){
+      for(const x of normalized.items){
+        if(x.laborOnly||/施工服务|施工调试|安装施工费|安装调试费|施工综合费|布线费|敷设费/.test([x.category,x.name].join(' '))){
+          x.optional=true;
+          x.reason='仅供货，默认不计施工。'+(x.reason||'');
+        }
+      }
+    }
     const enrichment=await enrichItems(normalized.items);
-    auditQuote(normalized,body.requirement,body.market||{});
+    auditQuote(normalized,body.requirement,market);
     const enrichNotes=[];
     if(enrichment.locked)enrichNotes.push(enrichment.locked+' 项沿用清单单价（含反算价）');
     if(enrichment.catalogHits+enrichment.catalogOverrides)enrichNotes.push((enrichment.catalogHits+enrichment.catalogOverrides)+' 项匹配本地售价');
@@ -2624,15 +2679,22 @@ async function serveStatic(req,res,url){
 
 if (((!catalog.products?.length) || (catalog.categoryRuleVersion || 0) < CATEGORY_RULE_VERSION) && knowledge.documents.some(d=>d.kind==='price')) await buildProductCatalog();
 
-// 旧库只在内存中补充报价字段，保留原始索引、价格、成本覆盖及关联 ID。
-if(catalog.products?.some(p=>p.quoteSpec==null)){
-  const existing=new Map(catalog.products.map(p=>[p.id,p]));
-  for(const doc of knowledge.documents.filter(d=>d.text&&!d.error&&['price','case'].includes(d.kind))){
+// 只在内存中核实旧索引。按原文件、工作表及型号找回售价来源，不修改历史项目或手工成本。
+function restoreVendorFields(products,documents){
+  if(!products?.some(p=>p.quoteSpec==null||p.saleColumn==null&&p.cost>0&&p.price===p.cost))return;
+  const existing=new Map(products.map(p=>[p.id,p]));
+  for(const doc of documents.filter(d=>d.text&&!d.error&&['price','case'].includes(d.kind))){
     for(const fresh of parsePriceDocument(doc)){
       const old=existing.get(fresh.id);
-      if(!old||old.source!==fresh.source||old.quoteSpec!=null)continue;
-      const {quoteName,quoteSpec,model,brand,description}=fresh;
-      Object.assign(old,{quoteName,quoteSpec,model,brand,description});
+      if(!old||old.source!==fresh.source||old.sheet&&old.sheet!==fresh.sheet)continue;
+      if(old.quoteSpec==null){
+        const {quoteName,quoteSpec,model,brand,description}=fresh;
+        Object.assign(old,{quoteName,quoteSpec,model,brand,description});
+      }
+      if(old.saleColumn==null&&old.cost>0&&old.price===old.cost&&fresh.cost===old.cost){
+        old.saleColumn=fresh.saleColumn;
+        old.price=fresh.price;old.priceMissing=!fresh.price;
+      }
     }
   }
   for(const p of existing.values())if(p.quoteSpec==null){
@@ -2640,6 +2702,7 @@ if(catalog.products?.some(p=>p.quoteSpec==null)){
     Object.assign(p,vendorFields(brand,p.name,'',p.category));
   }
 }
+restoreVendorFields(catalog.products,knowledge.documents);
 const server=http.createServer(async(req,res)=>{
   const url=new URL(req.url,`http://${req.headers.host||`${host}:${port}`}`);
   const startedAt=Date.now();

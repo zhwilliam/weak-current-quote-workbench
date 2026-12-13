@@ -135,7 +135,7 @@
           </div>
         </section>
 
-        <div class="eg-banner no-print"><button class="btn ghost" id="egMarket">项目地区与计价</button><button class="btn primary" id="egPlan">监控智能配单</button><button class="btn ghost" id="egHistory">历史成交价</button><button class="btn ghost" id="fixVendor">修正厂家字段</button><button class="btn ghost" id="egAudit">报价复核</button></div><section class="metrics no-print">
+        <div class="eg-banner no-print"><button class="btn ghost" id="egMarket">项目地区与计价</button><button class="btn primary" id="egPlan">监控智能配单</button><button class="btn ghost" id="egLabor">施工测算</button><button class="btn ghost" id="egZh">珠海参考价</button><button class="btn ghost" id="egHistory">历史成交价</button><button class="btn ghost" id="fixVendor">修正厂家字段</button><button class="btn ghost" id="egAudit">报价复核</button></div><section class="metrics no-print">
           <article>
             <div class="metric-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 3v18"/><path d="M17 7.5C17 5.6 14.8 4.5 12 4.5S7 5.6 7 7.5 9.2 10.5 12 10.5s5 1.1 5 3-2.2 3-5 3-5-1.1-5-3"/></svg></div>
             <span>报价总额</span><strong id="metricTotal">¥0.00</strong><small id="metricTax">含税价 · 普票</small>
@@ -431,9 +431,24 @@
 #engineering .eg-audit button{background:#eef4fd;color:#164782;border:0;border-radius:6px;padding:6px 9px;cursor:pointer}
 #engineering .eg-audit button:hover{background:#dbeafe}
 #engineering h3{margin-top:18px}
-.eg-banner{font-size:13px;color:#63758b}
+.eg-banner{font-size:13px;color:#63758b;gap:8px;margin:16px 28px 0;position:relative}
+@media(max-width:760px){.eg-banner{margin:14px 14px 0}}
+@media print{.eg-banner.no-print{display:none}}
+.eg-banner .btn{padding:9px 12px}
+#egMarket{overflow:hidden;text-overflow:ellipsis;max-width:230px;display:block}
+.ai-local{display:block;margin-top:4px;color:#12614f;font-size:12px;cursor:pointer;min-width:125px;white-space:normal}
+.ai-local input{vertical-align:middle;accent-color:#116556}
+#egZh{color:#116556;background:#edf9f5;border-color:#b9e4d6}
+#engineering .eg-fields label{min-width:0}
+#engineering .eg-fields input{box-sizing:border-box}
+#engineering .eg-fields{row-gap:15px}
+#engineering #laborResult{margin-top:20px;font-size:15px;font-weight:600}
+@media(max-width:780px){#engineering .eg-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
+<datalist id="zhAreas"><option value="广东省珠海市"><option value="珠海市香洲区"><option value="珠海市斗门区"><option value="珠海市金湾区"><option value="珠海市高新区"><option value="珠海市横琴"><option value="珠海市万山各岛"></datalist>
 <dialog id="engineering"><div class="eg-top"><strong id="engineTitle"></strong><button class="btn ghost" id="engineClose">关闭</button></div><div id="engineBody"></div><div id="engineError" role="alert"></div></dialog>
+<link rel="stylesheet" href="zh-prices.css">
+<script src="zh-prices.js"></script>
 <script src="quote-checks.js"></script>
 <script src="app.js"></script>
 </body>

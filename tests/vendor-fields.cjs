@@ -1,6 +1,6 @@
 const fs=require('node:fs'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const server=fs.readFileSync('server.mjs','utf8'),client=fs.readFileSync('dist/app.js','utf8');
-const parse=new Function('crypto',server.slice(server.indexOf('function parseOfficeCells'),server.indexOf('async function buildProductCatalog'))+';return parsePriceDocument')(crypto);
+const parse=new Function('crypto',server.slice(server.indexOf('function parseOfficeCells'),server.indexOf('async function buildProductCatalog'))+server.slice(server.indexOf('function quoteNumber'),server.indexOf('function reconcileList'))+';return parsePriceDocument')(crypto);
 const quote=new Function(client.slice(client.indexOf('function quoteProduct('),client.indexOf('function addFromLibrary('))+';return quoteProduct')();
 function sample(head,values){
   const row=(cells,n)=>'[/设备/row['+n+']] '+cells.map((x,i)=>String.fromCharCode(65+i)+n+'='+x).join('\t');

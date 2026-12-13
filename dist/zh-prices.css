@@ -1,0 +1,91 @@
+#engineering #zhPrices {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  color: #192e48;
+}
+#engineering #zhPrices .zh-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  border-bottom: 1px solid #dfe7ef;
+}
+#engineering #zhPrices .zh-nav button {
+  padding: 11px 16px;
+  font-weight: 600;
+  background: transparent;
+  color: #536782;
+  border: 0;
+  border-bottom: 3px solid transparent;
+}
+#engineering #zhPrices .zh-nav button:hover {background: #f4f7fb}
+#engineering #zhPrices .zh-nav [aria-pressed="true"] {color: #134fba; border-color: #2468dc}
+#engineering #zhPrices .zh-source {
+  margin-top: 14px;
+  border-left: 3px solid #4f80c7;
+  border-radius: 4px 10px 10px 4px;
+  padding: 13px 16px;
+  background: #f3f7fd;
+  font-size: 13px;
+  color: #425b7b;
+}
+#engineering #zhPrices .zh-source div,
+#engineering #zhPrices .zh-filter:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+#engineering #zhPrices .zh-source strong {color: #173b68}
+#engineering #zhPrices .zh-source a {margin-left: auto; color: #1552aa; text-underline-offset: 3px}
+#engineering #zhPrices .zh-source p {margin: 7px 0 0}
+#engineering #zhPrices .zh-filter {margin: 14px 0; color: #61728b; font-size: 13px}
+#engineering #zhPrices input {margin: 0; height: 37px; width: 106px; background: white}
+#engineering #zhPrices input:focus-visible,
+#engineering #zhPrices select:focus-visible {outline: 2px solid #98bafa}
+#engineering #zhPrices input:invalid {border-color: #c1430f; background: #fff7ef}
+#engineering #zhPrices #zhSearch {width: min(370px,100%); padding-left: 12px}
+#engineering #zhPrices .zh-grid {
+  overflow: auto;
+  max-height: 43vh;
+  border-radius: 10px;
+  border: 1px solid #dbe4ef;
+}
+#engineering #zhPrices table {border-collapse: separate; border-spacing: 0}
+#engineering #zhPrices td,
+#engineering #zhPrices th {padding: 10px 15px; vertical-align: middle}
+#engineering #zhPrices th {color: #536782; background: #f5f8fc; z-index: 1}
+#engineering #zhPrices td:first-child {width: 34%}
+#engineering #zhPrices td:last-child,
+#engineering #zhPrices th:last-child {text-align: right; width: 19%}
+#engineering #zhPrices td small {margin: 4px 0 0; font-size: 12px}
+#engineering #zhPrices tbody tr:last-child td {border-bottom: 0}
+#engineering #zhPrices tbody tr:focus-within {background: #f4f9ff}
+#engineering #zhPrices .zh-empty {text-align: center; padding: 30px 0; color: #63758b}
+#engineering #zhPrices output {font-weight: 700; color: #05685e}
+#engineering #zhPrices footer {margin-top: 14px; font-size: 13px; color: #64738b}
+#engineering #zhPrices .zh-voyage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 15px 0;
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: #eef8f6;
+  color: #22525a;
+}
+#engineering #zhPrices .zh-voyage label {width: min(210px,100%)}
+#engineering #zhPrices .zh-voyage output {display: block; font-size: 26px; text-align: right; margin-top: 4px}
+#engineering #zhPrices .zh-voyage div {text-align: right}
+#engineering #zhPrices .zh-cargo {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(220px,1fr));
+  gap: 12px;
+}
+#engineering #zhPrices .zh-cargo label {border: 1px solid #dce5ef; border-radius: 10px; padding: 16px}
+#engineering #zhPrices .zh-cargo input {display: inline-block; width: calc(100% - 60px); margin-right: 8px}
+#engineering #zhPrices .zh-cargo small {margin: 6px 0 10px; font-size: 13px}
+#engineering #zhPrices .zh-content p,
+#engineering #zhPrices #zhEquation {font-size: 13px; color: #456080}
+#engineering #zhPrices #zhEquation {font-weight: 600; overflow-wrap: anywhere}

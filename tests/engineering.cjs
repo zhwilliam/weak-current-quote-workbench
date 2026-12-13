@@ -5,6 +5,12 @@ const cut=(start,end)=>js.slice(js.indexOf(start),js.indexOf(end,js.indexOf(star
 const {plan,compute,group}=new Function(cut('function surveillance','function salesRefs')+cut('function compute','function bindProject')+cut('function feeGroup','function feeBreakdown')+';return {plan:surveillance,compute:p=>{project=p;return compute()},group:feeGroup}')();
 const base={points:32,days:30,mbps:4,hours:24,reserve:20,disk:8,bays:8,channels:32,ports:24,watts:10,budget:300,length:60,waste:10,box:305,rack:22,raid:0,bandwidth:256};
 assert.equal(plan(base).rows.length,12);
+const cable=plan({...base,workSlack:.2,endSlack:2,links:2,fiberLength:100,fiberSlack:5});
+assert.equal(cable.installed,1990.4);
+assert.equal(cable.meters,2190);
+assert.equal(cable.boxes,8);
+assert.equal(cable.rows.find(x=>x.name==='室外或室内光缆').qty,231);
+assert.throws(()=>plan({...base,endSlack:2,longest:61}),/预留/);
 const r=plan({...base,peak:12,longest:105,links:3,fiberLength:100,lift:1.5,poles:4,boxes:2});
 assert.equal(r.net,41.472); assert.equal(r.packs.length,2);
 assert(r.notes.some(x=>x.includes('90 米')));
@@ -15,6 +21,11 @@ assert.throws(()=>plan({...base,links:1}),/路由/);
 const item={name:'监控摄像机',qty:2,price:100,cost:80,unit:'台'};
 const c=compute({items:[item],taxMode:'exclusive',taxRate:9});
 assert.equal(c.total,218);assert.equal(c.profit,40);
+const tiny=compute({items:Array(3).fill({...item,qty:.5,price:1.01}),taxMode:'exclusive',taxRate:9});
+assert.equal(tiny.base,1.53);
+assert.equal(tiny.total,1.67);
+assert.equal(compute({items:[{...item,qty:3,price:33.33333333}]}).total,100);
+assert.equal(group({name:'六类网线安装施工费'}),'设备安装调试');
 assert.equal(group({name:'光纤熔接'}),'线路敷设');
 assert.equal(group({name:'六类水晶头'}),'辅材');
 assert.equal(group({name:'防水摄像机'}),'设备');
@@ -34,6 +45,21 @@ const project={id:'sample',taxMode:'exclusive',taxRate:9,market:{localOnly:true,
 assert.equal(local({deals},project)(item).median,100);
 assert.equal(local({deals},{...project,market:{region:'苏州市',localOnly:true}})(item),null);
 assert.equal(local({deals},{...project,market:{}})(item).median,110);
+const samples=['珠海','广东省珠海市香洲区','金湾区','斗门','横琴','东澳岛','','中山'].map((region,i)=>({
+  region,date:'2026-12-01',mode:'exclusive',rate:9,items:[{...item,price:100+i*10}]
+}));
+const zh={...project,quoteDate:'2026-12-13',market:{region:'广东省珠海市',localOnly:true,recentDays:90}};
+const marketDeals={deals:[...samples,{...samples[0],date:'2026-01-01'},{...samples[0],date:'2026-12-14'},{...samples[0],projectId:zh.id}]};
+assert.equal(local(marketDeals,zh)(item).median,115);
+assert.equal(local(marketDeals,zh)(item).list.length,4);
+assert.equal(local(marketDeals,{...zh,market:{...zh.market,region:'横琴粤澳深度合作区'}})(item).median,140);
+assert.equal(local(marketDeals,{...zh,market:{...zh.market,region:'珠海市万山各岛'}})(item).median,150);
+assert.equal(local(marketDeals,zh)({...item,unit:'个'}),null);
+assert.equal(review.resolveScope('只供货，监控16台'),'仅供货');
+assert.equal(review.resolveScope('仅供货',{scope:'包工包料'}),'包工包料');
+assert(review([item],'沿海码头监控',{region:'万山各岛'}).some(x=>x.message.includes('岛内转运')));
+assert(review([item],'沿海码头监控',{region:'珠海市'}).some(x=>x.message.includes('防腐')));
+assert(!review([item],'沿海码头监控',{region:'珠海市'}).some(x=>x.message.includes('岛内转运')));
 const service=compute({items:[{name:'数据专线租赁',qty:36,price:100,cost:70}],taxMode:'inclusive',taxRate:6});
 assert.equal(service.labor,3600);assert.equal(service.total,3600);
 assert(review([{name:'监控安装、布线及调试'},{name:'网线敷设'}]).some(x=>x.group==='重复'));
