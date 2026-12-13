@@ -202,9 +202,9 @@ function compute(){
   const cost=project.items.reduce((s,x)=>s+(+x.qty||0)*(+x.cost||0),0);
   const tax=project.taxMode==='exclusive'?base*(+project.taxRate||0)/100:base*(+project.taxRate||0)/(100+(+project.taxRate||0));
   const total=project.taxMode==='exclusive'?base+tax:base;
-  // 按 feeGroup 的 6 个费用类型归入设备/材料/人工三大类，保证三项之和恒等于合计（不因分类名不同而漏计）
+  // 按 feeGroup 的各费用类型归入设备/材料/人工三大类，保证三项之和恒等于合计（不因分类名不同而漏计）
   const byFee=(groups)=>project.items.filter(x=>groups.includes(feeGroup(x))).reduce((s,x)=>s+(+x.qty||0)*(+x.price||0),0);
-  return {base,cost,tax,total,profit:base-cost,equipment:byFee(['设备','平台软件']),material:byFee(['线材','辅材']),labor:byFee(['线路敷设','设备安装调试'])};
+  return {base,cost,tax,total,profit:base-cost,equipment:byFee(['设备','平台软件']),material:byFee(['线材','辅材']),labor:byFee(['线路敷设','设备安装调试','运维与租赁'])};
 }
 
 function bindProject(){
@@ -238,7 +238,8 @@ function renderSummary(){
   $('#sumCost').textContent=money(c.cost); $('#sumProfit').textContent=money(c.profit); $('#marginBar').style.width=Math.max(0,Math.min(100,margin))+'%';
   $('#profitHint').textContent=`毛利率 ${margin.toFixed(1)}%，按报价单价与同口径成本计算，不计另加税额。`;
   const risks=[]; if(!project.customerName)risks.push('客户名称尚未填写'); if(!project.items.length)risks.push('报价清单为空');
-  const checks=quoteChecks(project.items,project.requirement);
+  $('#egMarket').textContent=[project.market?.region,project.market?.scope].filter(Boolean).join(' · ')||'项目地区与计价';
+  const checks=quoteChecks(project.items,project.requirement,project.market);
   $('#egAudit').textContent=checks.length?'报价复核 · '+checks.length:'报价复核';
   if(checks.length)risks.unshift('报价复核有 '+checks.length+' 项提示，点击上方「报价复核」查看明细。'); if(margin<15)risks.push('预计毛利率低于 15%，建议复核成本');
 
@@ -254,10 +255,11 @@ function renderSummary(){
   renderPrint();
 }
 
-const FEE_ORDER=['设备','线材','辅材','线路敷设','设备安装调试','平台软件'];
-const FEE_NOTES={'设备':'主机、前端、传输、显示、存储等设备','线材':'网线、光缆、电缆、HDMI线、跳线等','辅材':'支架、接头、桥架线管、标签螺栓等','线路敷设':'布线、穿管、桥架敷设、开槽土建等','设备安装调试':'设备安装、上机、调试联调、培训','平台软件':'平台授权、软件许可、云服务年费'};
+const FEE_ORDER=['设备','线材','辅材','线路敷设','设备安装调试','平台软件','运维与租赁'];
+const FEE_NOTES={'设备':'主机、前端、传输、显示、存储等设备','线材':'网线、光缆、电缆、HDMI线、跳线等','辅材':'支架、接头、桥架线管、标签螺栓等','线路敷设':'布线、穿管、桥架敷设、开槽土建等','设备安装调试':'设备安装、上机、调试联调、培训','平台软件':'平台授权、软件许可','运维与租赁':'巡检、专线、云服务及租赁'};
 function feeGroup(x){
   const label=String(x.name||'');
+  if(x.category==='运维与租赁'||/专线租赁|巡检维护|运维服务|管道租赁|云存储服务/.test(label))return '运维与租赁';
   if(/^(?:室外或室内光缆|光纤跳线|六类非屏蔽网线)$/.test(label))return '线材';
   if(/熔接|线路敷设|光缆敷设|网线敷设|布线费|穿线费|线管敷设|开挖恢复/.test(label))return '线路敷设';
   if(/设备安装|安装.*调试|摄像机安装|高空作业|升降车/.test(label))return '设备安装调试';
@@ -332,7 +334,7 @@ function renderPrint(){const html=quotePaper();$('#printSheet').innerHTML=html;$
 function updateTemplateHint(){
   const hint=$('#templateHint');if(!hint)return;
   hint.textContent=project.quoteTemplate==='split'
-    ?'分项模板：报价单按「设备 / 线材 / 辅材 / 线路敷设 / 设备安装调试 / 平台软件」分项计算并逐项小计，附预算汇总表——适合监控上百路、含网络信息点和无线 AP 的大项目，结构清晰便于审阅。'
+    ?'分项模板：报价单按「设备 / 线材 / 辅材 / 线路敷设 / 设备安装调试 / 平台软件 / 运维与租赁」分项计算并逐项小计，附预算汇总表——适合监控上百路、含网络信息点和无线 AP 的大项目，结构清晰便于审阅。'
     :'标准模板：明细连续排列，不作系统分节与分类小计，全单只有一个合价合计——小项目一页看清，与《模板一（小项目）》版式一致。';
 }
 
@@ -530,7 +532,7 @@ function ruleSplit(){
 function selectedAttachments(){
   return attachments.filter(a=>project?.quoteAttachmentIds?.includes(a.id)&&!attachBad(a))
 }
-function quoteContext(){return JSON.stringify([project.id,project.projectName,project.requirement,selectedAttachments().map(a=>a.id).sort()])}
+function quoteContext(){return JSON.stringify([project.id,project.projectName,project.requirement,project.market,selectedAttachments().map(a=>a.id).sort()])}
 async function smartSplit(){
   const requestContext=quoteContext();
   // 有附件时即使没写需求也允许生成：清单与图纸本身就是需求来源
@@ -545,7 +547,7 @@ async function smartSplit(){
   setAiRunStatus('running','正在读取报价案例和厂家价格，并请求 DeepSeek，请不要关闭页面…');
   try{
     const timeout=new Promise((_,reject)=>setTimeout(()=>reject(new Error('AI分析超过180秒未返回，请重试；或先用「规则拆项」应急')),180000));
-    const proposal=await Promise.race([apiFetch('/api/ai/quote',{method:'POST',body:JSON.stringify({requirement:project.requirement,projectName:project.projectName,customerName:project.customerName,items:project.items,attachmentIds:selectedAttachments().map(a=>a.id)})}),timeout]);
+    const proposal=await Promise.race([apiFetch('/api/ai/quote',{method:'POST',body:JSON.stringify({requirement:project.requirement,market:project.market,projectName:project.projectName,customerName:project.customerName,items:project.items,attachmentIds:selectedAttachments().map(a=>a.id)})}),timeout]);
     if(requestContext!==quoteContext()){setAiRunStatus('warning','项目、需求或附件已变更，请重新拆项');return}
     aiSuggestion={...proposal,requestContext};
     try{sessionStorage.setItem('weak-current-last-ai-result',JSON.stringify(aiSuggestion))}catch{}
@@ -799,7 +801,7 @@ async function quoteWorkbook(p, totals) {
 }
 
 async function exportExcel(){
-  const urgent=quoteChecks(project.items,project.requirement).filter(x=>['金额','重复'].includes(x.group));
+  const urgent=quoteChecks(project.items,project.requirement,project.market).filter(x=>['金额','重复'].includes(x.group));
   if(urgent.length&&!confirm('导出前请复核以下项目\n'+urgent.slice(0,5).map(x=>(x.rows.length?'第 '+x.rows.slice(0,8).join('、')+' 行 ':'')+x.message).join('\n')+'\n仍要导出 Excel 吗？'))return;
   const buttons=[$('#exportExcel'),$('#dialogExcel')];
   buttons.forEach(b=>b.disabled=true);
@@ -1340,6 +1342,7 @@ window.desktopBridge?.getPaths().then(paths=>{const el=$('#workDataPath');if(el)
   if(longest<length)throw Error('最长永久链路不能短于平均线长。');
   if(limit&&watts>limit)throw Error('单点最大功耗超过单口可供终端功率，请改选供电设备或核实独立供电。');
   if(!limit)notes.push('尚未核实单口可用功率，请按终端最大功耗、交换机供电等级和线损复核。');
+  notes.push('按国内在售型号及实际功能模式核对录像机输入带宽，输出带宽不能代替接入指标。');
   if(!o.peak)notes.push('峰值未填，暂按平均码率估算接入带宽，变码率场景请复核峰值。');
   notes.push('总视频峰值约 '+(points*peak).toFixed(1)+' Mbps，按每路 '+peak+' Mbps 校核录像机接入，未含其他业务流量。');
   const usable=bays-raid;
@@ -1401,6 +1404,7 @@ function salesRefs(db,p){
   const index=new Map();
   const key=x=>JSON.stringify([x.name,x.spec,x.unit].map(t=>String(t||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase()));
   for(const d of db.deals){
+    if(p.market?.localOnly&&(!p.market.region||d.region!==p.market.region))continue;
     if(d.mode!==p.taxMode||+d.rate!==+p.taxRate||d.projectId===p.id||p.quoteDate&&d.date>p.quoteDate)continue;
     const grouped=new Map();
     for(const x of d.items){
@@ -1409,7 +1413,7 @@ function salesRefs(db,p){
     }
     for(const [k,v] of grouped){
       if(!index.has(k))index.set(k,[]);
-      index.get(k).push({title:d.title,date:d.date,price:v.amount/v.qty,qty:v.qty})
+      index.get(k).push({title:d.title,region:d.region,date:d.date,price:v.amount/v.qty,qty:v.qty})
     }
   }
   return x=>{
@@ -1437,11 +1441,11 @@ function safe(fn){return async e=>{try{$('#engineError').textContent='';await fn
 const spec=x=>'<b>'+esc(x.name)+'</b><small>'+esc(x.spec||'未填规格')+'</small>';
 function hint(ref){
   if(!ref)return '暂无同规格成交';
-  return '<details><summary>'+money(ref.median)+' · '+ref.list.length+' 笔</summary>区间 '+money(ref.min)+' 至 '+money(ref.max)+ref.list.map(v=>'<small>'+esc(v.date+' '+v.title)+' · '+v.qty+' × '+money(v.price)+'</small>').join('')+'</details>';
+  return '<details><summary>'+money(ref.median)+' · '+ref.list.length+' 笔</summary>区间 '+money(ref.min)+' 至 '+money(ref.max)+ref.list.map(v=>'<small>'+esc(v.date+' '+(v.region||'地区未填')+' '+v.title)+' · '+v.qty+' × '+money(v.price)+'</small>').join('')+'</details>';
 }
 const fields=[
 ['points','监控点位',32,1,10000],['mbps','平均码率 Mbps',4,.1,500],['days','保存天数',30,1,3650],['hours','每天录像小时',24,.1,24],
-['reserve','存储余量 %',20,0,100],['disk','单盘容量 TB',8,.1,100],['bays','每台盘位',8,1,128],['channels','每台录像通道',32,1,1024],['bandwidth','每台接入 Mbps',256,1,100000],
+['reserve','存储余量 %',20,0,100],['disk','单盘容量 TB',8,.1,100],['bays','每台盘位',8,1,128],['channels','每台录像通道',32,1,1024],['bandwidth','录像机输入 Mbps',256,1,100000],
 ['ports','PoE 接入口数',24,1,96],['watts','单点最大功耗 W',10,.1,300],['budget','每台 PoE 预算 W',300,1,5000],
 ['length','平均线长 m',60,.1,500],['waste','线材损耗 %',10,0,100],['box','每箱网线 m',305,1,1000],['rack','机柜高度 U',22,4,60]];
 const extraFields=[
@@ -1460,8 +1464,10 @@ function plan(){
     e.preventDefault();const o=Object.fromEntries([...fields,...extraFields].map(([k])=>[k,+form.elements.namedItem(k).value]));o.raid=+form.elements.raid.checked;
     const {rows,notes}=surveillance(o),refs=salesRefs(db,project);
     const prices=rows.map(x=>refs(x));
+    if(project.market?.scope==='运维服务')notes.push('运维项目默认不选新建设备，请仅勾选需更换或新增的部分。');
+    if(project.market?.scope==='仅供货')notes.push('仅供货项目默认不选施工服务。');
     out.innerHTML='<div class="eg-info">'+notes.map(t=>'<p>'+esc(t)+'</p>').join('')+'</div><p>只加入勾选行。已有同名设备默认不选，成交中位价需主动采用。未定价行按 0 元加入。</p>'+
-      table(['选择','设备及规格','数量','历史中位价','采用参考价'],rows.map((x,i)=>'<tr><td>'+check(i,!x.optional&&!project.items.some(a=>a.name===x.name))+'</td><td>'+(x.optional?'<small>选配 · 请核实承包范围</small>':'')+spec(x)+'</td><td>'+x.qty+' '+x.unit+'</td><td>'+hint(prices[i])+'</td><td>'+(prices[i]?'<input type="checkbox" id="egPrice'+i+'">':'—')+'</td></tr>'))+
+      table(['选择','设备及规格','数量','历史中位价','采用参考价'],rows.map((x,i)=>'<tr><td>'+check(i,!x.optional&&project.market?.scope!=='运维服务'&&!(project.market?.scope==='仅供货'&&x.category==='施工服务')&&!project.items.some(a=>a.name===x.name))+'</td><td>'+(x.optional?'<small>选配 · 请核实承包范围</small>':'')+spec(x)+'</td><td>'+x.qty+' '+x.unit+'</td><td>'+hint(prices[i])+'</td><td>'+(prices[i]?'<input type="checkbox" id="egPrice'+i+'">':'—')+'</td></tr>'))+
       '<div class="eg-line">'+btn('egAdd','加入勾选项')+'</div>';
     $('#egAdd').onclick=safe(()=>{
       const sel=chosen();if(!sel.length)throw Error('请先选择设备。');
@@ -1482,9 +1488,15 @@ async function save(data){
 function historyPanel(){
   const ref=salesRefs(db,project),hits=project.items.map((x,i)=>({x,i,r:ref(x)})).filter(x=>x.r);
   display('历史成交价','<div class="eg-line"><select id="egProject">'+store.projects.map((p,i)=>'<option value="'+i+'" '+(p.id===project.id?'selected':'')+'>'+esc(p.projectName)+' · '+esc(p.quoteDate)+' · '+p.items.length+' 项</option>').join('')+'</select>'+btn('egRecord','确认项目成交')+btn('egUpload','导入成交 Excel')+'<input type="file" hidden id="egFile" accept=".xls,.xlsx"></div>'+
-  '<h3>当前报价 · '+hits.length+' 项可参考</h3><p>匹配同名、同规格、同单位及相同计税方式和税率的成交记录，排除本项目及报价日期之后的成交。每笔先按数量加权，再取各笔中位价。点击金额查看来源。</p>'+
+  '<p class="eg-info">'+esc(project.market?.localOnly?'仅参考同地区成交，地区须完全一致 · '+project.market.region:'全部地区成交参与参考，可在「项目地区与计价」限定范围。')+'</p><h3>当前报价 · '+hits.length+' 项可参考</h3><p>匹配同名、同规格、同单位及相同计税方式和税率的成交记录，排除本项目及报价日期之后的成交。每笔先按数量加权，再取各笔中位价。点击金额查看来源。</p>'+
   (hits.length?table(['选择','明细','现单价','历史中位价 / 来源','调整'],hits.map(({x,r},i)=>'<tr><td>'+check(i,false)+'</td><td>'+spec(x)+'</td><td>'+money(x.price)+'</td><td>'+hint(r)+'</td><td>'+money(r.median-x.price)+'</td></tr>'))+btn('egUse','采用所选中位价'):'<p class="eg-info">暂无匹配。可以先导入已成交清单，或确认历史项目成交。</p>')+
-  '<h3>已确认成交 · '+db.deals.length+' 笔</h3>'+db.deals.map((d,i)=>'<details><summary>'+esc(d.date+'　'+d.title)+' · '+d.items.length+' 项 · '+(d.mode==='inclusive'?'含税':'未税')+d.rate+'%</summary>'+table(['设备','数量','成交价'],d.items.map(x=>'<tr><td>'+spec(x)+'</td><td>'+x.qty+esc(x.unit)+'</td><td>'+money(x.price)+'</td></tr>'))+'<button class="btn ghost" data-drop="'+i+'">移除成交记录</button></details>').join(''));
+  '<h3>已确认成交 · '+db.deals.length+' 笔</h3>'+db.deals.map((d,i)=>'<details><summary>'+esc(d.date+'　'+(d.region||'地区未填')+'　'+d.title)+' · '+d.items.length+' 项 · '+(d.mode==='inclusive'?'含税':'未税')+d.rate+'%</summary>'+table(['设备','数量','成交价'],d.items.map(x=>'<tr><td>'+spec(x)+'</td><td>'+x.qty+esc(x.unit)+'</td><td>'+money(x.price)+'</td></tr>'))+'<button class="btn ghost" data-region="'+i+'">修改地区</button> <button class="btn ghost" data-drop="'+i+'">移除成交记录</button></details>').join(''));
+  $$('[data-region]',body).forEach(b=>b.onclick=safe(()=>{
+    const deal=db.deals[+b.dataset.region];
+    display('修改成交地区','<p>'+esc(deal.title)+'</p><label>成交地区 <input id="saleArea" maxlength="40" value="'+esc(deal.region||'')+'"></label> '+btn('areaSave','保存地区')+' '+btn('areaBack','返回'));
+    $('#areaSave').onclick=safe(()=>save({editRegion:deal.id,region:$('#saleArea').value.trim()}));
+    $('#areaBack').onclick=historyPanel;
+  }));
   $('#egRecord').onclick=safe(()=>{const p=store.projects[+$('#egProject').value];preview(p.items,p.projectName,p)});
   $('#egUpload').onclick=()=>$('#egFile').click();
   $('#egFile').onchange=safe(async e=>{
@@ -1504,7 +1516,7 @@ function historyPanel(){
 function preview(items,title,p,warnings=[]){
   if(!items.length)throw Error('该项目没有明细');
   display('确认实际成交明细','<p>请按最终成交价修正单价，取消未成交行。Excel 需包含名称、单位、数量和单价。仅在本机保存。</p>'+
-  '<div class="eg-fields"><label>成交单名称<input id="egName" value="'+esc(title)+'"></label><label>实际成交日期<input id="egDate" type="date" max="'+localDayKey()+'" value=""></label><label>单价口径<select id="egMode"><option value="">请选择</option><option value="inclusive">含税</option><option value="exclusive">未税</option></select></label><label>税率 %<input type="number" id="egTax" min="0" max="100" step="0.1" value="'+esc(p?.taxRate??'')+'"></label></div>'+
+  '<div class="eg-fields"><label>成交地区<input id="egRegion" maxlength="40" value="'+esc(p?.market?.region||'')+'" placeholder="如 杭州市"></label><label>成交单名称<input id="egName" value="'+esc(title)+'"></label><label>实际成交日期<input id="egDate" type="date" max="'+localDayKey()+'" value=""></label><label>单价口径<select id="egMode"><option value="">请选择</option><option value="inclusive">含税</option><option value="exclusive">未税</option></select></label><label>税率 %<input type="number" id="egTax" min="0" max="100" step="0.1" value="'+esc(p?.taxRate??'')+'"></label></div>'+
   (warnings.length?'<p>有 '+warnings.length+' 条导入提示。'+esc(warnings.slice(0,5).join('；'))+'</p>':'')+
   table(['收录','设备及规格','数量','来源','实际成交单价'],items.map((x,i)=>'<tr><td>'+check(i,x.price>0&&x.qty>0)+'</td><td>'+spec(x)+'</td><td>'+esc(x.qty)+esc(x.unit)+'</td><td>'+esc(x.sheet?x.sheet+' · '+x.header:'项目档案')+'</td><td><input type="number" min="0" step="any" id="egValue'+i+'" value="'+esc(x.price)+'"></td></tr>'))+
   '<div class="eg-line">'+btn('egReturn','返回')+btn('egSave','确认已成交并收录')+'</div>');
@@ -1518,11 +1530,50 @@ function preview(items,title,p,warnings=[]){
       return {name,spec,unit,qty:+qty,price:+$('#egValue'+i).value}
     });
     if(!rows.length)throw Error('请勾选实际成交行');
-    await save({date,mode,title:$('#egName').value,rate:+$('#egTax').value,items:rows,projectId:p?.id});toast('已收录 '+rows.length+' 项成交价格')
+    await save({date,mode,region:$('#egRegion').value.trim(),title:$('#egName').value,rate:+$('#egTax').value,items:rows,projectId:p?.id});toast('已收录 '+rows.length+' 项成交价格')
   })
 }
+$('#egMarket').onclick=safe(()=>{
+  const m=project.market||{};
+  const options=['按需求判断','仅供货','包工包料','运维服务'];
+  const services=[['数据专线租赁','条'],['视频监控巡检维护','点'],['云存储服务','路'],['管道租赁','段']];
+  display('项目地区与计价','<form id="marketForm"><div class="eg-fields">'+
+    '<label>项目地区<input id="region" maxlength="40" placeholder="如 杭州市" value="'+esc(m.region||'')+'"></label>'+
+    '<label>承包范围<select id="scope">'+options.map(s=>'<option '+(m.scope===s?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'+
+    '<label>计费月数<input id="months" type="number" min="1" max="1200" placeholder="按合同填写" value="'+esc(m.months||'')+'"></label></div>'+
+    '<p><label><input type="checkbox" id="onlyLocal" '+(m.localOnly?'checked':'')+'> 仅参考同地区成交价</label>　地区文字须完全一致，未填地区的记录不参与本地筛选。</p>'+
+    '<p>按项目保存，供 AI 拆项和内部复核使用。人工、措施费、税率请按当地适用依据与合同核实。</p>'+
+    '<details class="eg-options"><summary>选填 · 增加按月计费的服务</summary><p>请填每条、每点或每路的月单价，按当前报价税口径计价。甲方直付、免费质保或总价已含的服务请勿重复添加。</p>'+
+    table(['加入','服务','每月数量','成本单价','报价单价','合同期小计'],services.map(([name,unit],i)=>'<tr><td>'+check(i,false)+'</td><td>'+name+'（'+unit+'）</td>'+['qty','cost','price'].map(k=>'<td><input type="number" style="width:95px" name="'+k+i+'" min="0" step="'+(k==='qty'?1:.01)+'"></td>').join('')+'<td id="amt'+i+'">—</td></tr>'))+
+    '</details><p id="serviceTotal"></p><button class="btn primary" id="saveMarket">保存项目设置</button></form>');
+  const f=$('#marketForm'),num=k=>Number(f.elements.namedItem(k).value);
+  function rows(){
+    return services.map(([name,unit],i)=>({name,unit:unit+'·月',qty:num('qty'+i)*num('months'),cost:num('cost'+i),price:num('price'+i),
+      spec:num('qty'+i)+' '+unit+' × '+num('months')+' 个月',category:'运维与租赁'}))
+  }
+  f.oninput=()=>{
+    const sel=chosen();let total=0;
+    rows().forEach((x,i)=>{const amount=x.qty*x.price;$('#amt'+i).textContent=money(amount);if(sel.includes(i))total+=amount});
+    $('#serviceTotal').textContent=sel.length?'已选 '+sel.length+' 项，合同期小计 '+money(total)+(project.taxMode==='exclusive'?'（未税）':'（含税）'):'';
+    $('#saveMarket').textContent=sel.length?'保存并加入勾选服务':'保存项目设置';
+  };
+  f.onsubmit=safe(e=>{
+    e.preventDefault();
+    const region=$('#region').value.trim(),localOnly=$('#onlyLocal').checked,scope=$('#scope').value,months=num('months');
+    if(localOnly&&!region)throw Error('限定同地区成交时请填写项目地区。');
+    const all=rows(),add=chosen().map(i=>all[i]);
+    if(add.some(x=>!(x.qty>0&&x.price>0)))throw Error('勾选服务后，请填写计费月数、数量和月报价单价。');
+    if(add.some(x=>project.items.some(y=>y.name===x.name))&&!confirm('已有同名服务，确认按新的计费明细追加？'))return;
+    if(m.months&&m.months!==months&&project.items.some(x=>x.category==='运维与租赁')&&!confirm('修改月数不会重算已有服务明细，请核对原行。继续保存？'))return;
+    project.market={region,localOnly,scope,months};
+    for(const x of add)project.items.push({...x,id:crypto.randomUUID(),note:'',source:'合同期计价'});
+    finish('已保存项目计价设置'+(add.length?'，新增 '+add.length+' 项服务':''));
+  });
+});
+
+
 $('#egAudit').onclick=()=>{
-  const issues=quoteChecks(project.items,project.requirement);
+  const issues=quoteChecks(project.items,project.requirement,project.market);
   const entries=issues.map(x=>{
     const links=x.rows.map(i=>'<button data-line="'+i+'">'+i+' · '+esc(project.items[i-1].name||'空白项')+'</button>').join('');
     return '<h3>'+esc(x.group)+'</h3><p>'+esc(x.message)+'</p>'+(links?'<div class="eg-audit">'+links+'</div>':'');

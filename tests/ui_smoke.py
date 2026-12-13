@@ -68,6 +68,25 @@ with sync_playwright() as p:
     assert page.locator("#aiRows .ai-pick:checked").count() == 1
     assert "AI分阶段拆解" in page.locator("#aiSources").inner_text()
     assert not errors, f"Browser console errors: {errors}"
+    page.locator("#aiDialog").evaluate("(d)=>d.close()")
+    page.locator("#egMarket").click()
+    page.locator("#region").fill("杭州市")
+    page.locator("#scope").select_option(label="运维服务")
+    page.locator("#months").fill("12")
+    page.locator("#onlyLocal").check()
+    page.locator("#marketForm summary").click()
+    page.locator("#marketForm .egpick").first.check()
+    page.locator('[name="qty0"]').fill("3")
+    page.locator('[name="price0"]').fill("100")
+    assert "3600" in page.locator("#serviceTotal").inner_text().replace(",","")
+    page.locator("#saveMarket").click()
+    assert page.locator('#quoteRows input[data-k="qty"]').last.input_value()=="36"
+    assert "杭州市" in page.locator("#egMarket").inner_text()
+    page.locator("#egHistory").click()
+    page.locator("#egUpload").wait_for()
+    assert "仅参考同地区" in page.locator("#engineBody").inner_text()
+    page.locator("#engineClose").click()
+    assert not errors, errors
     browser.close()
 
 print(f"UI smoke test passed; preview={PREVIEW}")

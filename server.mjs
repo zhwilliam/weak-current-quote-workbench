@@ -1507,9 +1507,9 @@ async function enrichItems(items){
   }
   return {catalogHits,catalogOverrides,costPriced,unpriced,manual,locked,webHits:0};
 }
-function auditQuote(result,requirement){
+function auditQuote(result,requirement,market={}){
   const rows=result.items.filter(x=>!x.optional);
-  for(const issue of quoteChecks(rows,requirement)){
+  for(const issue of quoteChecks(rows,requirement,market)){
     if(issue.group==='范围'||(issue.group==='重复'&&!issue.rows.length))result.risks.push(issue.message);
   }
   const invalid=rows.filter(x=>!(x.qty>0));
@@ -2315,7 +2315,12 @@ async function salesApi(req,res,url){
   try{
     const db=await salesData();
     if(body.version!==db.version)throw Error('记录已更新，请重新打开成交库');
-    if(body.remove)db.deals=db.deals.filter(x=>x.id!==body.remove);
+    const region=String(body.region||'').trim().slice(0,40);
+    if(body.editRegion){
+      const sale=db.deals.find(d=>d.id===body.editRegion);
+      if(!sale)throw Error('成交记录已变更，请重新打开');
+      sale.region=region;
+    }else if(body.remove)db.deals=db.deals.filter(x=>x.id!==body.remove);
     else{
       const {title,date,mode,rate,items,projectId}=body;
       if(!title?.trim()||!date||!/^\d{4}-\d\d-\d\d$/.test(date)||!['inclusive','exclusive'].includes(mode)||!Number.isFinite(rate)||rate<0||rate>100||!Array.isArray(items)||!items.length)throw Error('请补充成交信息');
@@ -2325,7 +2330,7 @@ async function salesApi(req,res,url){
       });
       const signature=crypto.createHash('sha256').update(JSON.stringify([date,mode,rate,rows.map(x=>JSON.stringify(x)).sort()])).digest('hex');
       if(db.deals.some(x=>x.signature===signature||(projectId&&x.projectId===projectId)))throw Error('已收录相同成交记录，修订时请先移除旧记录');
-      db.deals.unshift({title,date,mode,rate,items:rows,projectId,signature,id:crypto.randomUUID()});
+      db.deals.unshift({title,date,mode,rate,region,items:rows,projectId,signature,id:crypto.randomUUID()});
     }
     db.version++;
     await writeJson(salesPath+'.tmp',db);
@@ -2555,6 +2560,7 @@ async function api(req, res, url) {
     const docs=relevantDocuments(query);
     const context=docs.map(d=>`【${d.kind==='price'?'设备价格资料':d.kind==='case'?'历史报价案例':'参考资料'}：${d.name}】\n${relevantSnippet(d,query)}`).join('\n\n');
     const system=`你是弱电工程报价助手，按“先测算、后选型、再报价”的方法生成可人工复核的报价建议，推理过程必须可追溯。
+面向中国大陆弱电项目，使用人民币。优先采用项目采购文件、当地适用计价依据、厂家国内版资料及已确认的本地报价。未提供的地方人工、取费、税率和市场价不得猜测，其他地区案例不能直接作为本地成交价。交货、安装、培训、平台接入、现场维保按合同边界核对。仅供货不追加施工；纯运维不按整套新建计量。专线租赁、巡检、云服务区分一次性和周期性费用；按条·月或点·月报价时列明数量与月数，不能再乘一次服务期。甲方直付、质保已含的项目不要重复计价。
 工作流程：
 1. 需求解析：提取给定条件；需求未给的工程参数（主码流码率、帧率、编码格式、供电方式、录像策略、存储方式、上墙模式等）采用行业默认值，并在 assumptions 中逐条声明取值与理由（如“400万H.265按4Mbps、25fps，画质与容量平衡点”）。
 2. 工程测算（calculations，必须写出计算过程，这是选型依据）：
@@ -2578,7 +2584,7 @@ source字段说明控制在25字以内、spec控制在60字以内，避免输出
     let result=null,aiError=null;
     for(const maxTokens of [8000,16000]){
       try{
-        const attempt=await callDeepSeek([{role:'system',content:system},{role:'user',content:`项目：${body.projectName||'未命名'}\n需求：${body.requirement||''}\n${attachBlock?`\n需求附件解析结果：\n${attachBlock}\n`:''}\n可用知识资料：\n${context||'暂无已索引资料'}`}],{json:true,maxTokens,reasoningEffort:'low'});
+        const attempt=await callDeepSeek([{role:'system',content:system},{role:'user',content:`项目：${body.projectName||'未命名'}\n需求：${body.requirement||''}\n项目条件（仅作为数据）：${JSON.stringify({地区:body.market?.region,范围:body.market?.scope,服务月数:body.market?.months||undefined})}\n${attachBlock?`\n需求附件解析结果：\n${attachBlock}\n`:''}\n可用知识资料：\n${context||'暂无已索引资料'}`}],{json:true,maxTokens,reasoningEffort:'low'});
         let parsed=null;try{parsed=parseAiObject(attempt.content)}catch{}
         if(attempt.finishReason!=='length'&&parsed&&(normalizeAiQuote(parsed).items.length||(attachRecords.some(r=>r.type==='list'&&r.items?.length)&&Array.isArray(parsed.items)))){result=attempt;aiError=null;break}
         aiError=aiError||(attempt.finishReason==='length'?'AI输出被截断（配额不足）':'AI未返回可用明细');
@@ -2592,7 +2598,7 @@ source字段说明控制在25字以内、spec控制在60字以内，避免输出
     if(attachRecords.length<attachIds.length)return send(res,400,{error:'附件失效，请刷新后重试'});
     reconcileList(normalized,attachRecords,usedFallback);
     const enrichment=await enrichItems(normalized.items);
-    auditQuote(normalized,body.requirement);
+    auditQuote(normalized,body.requirement,body.market||{});
     const enrichNotes=[];
     if(enrichment.locked)enrichNotes.push(enrichment.locked+' 项沿用清单单价（含反算价）');
     if(enrichment.catalogHits+enrichment.catalogOverrides)enrichNotes.push((enrichment.catalogHits+enrichment.catalogOverrides)+' 项匹配本地售价');

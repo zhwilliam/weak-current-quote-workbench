@@ -1,6 +1,6 @@
 {
   "name": "weak-current-quote-workbench",
-  "version": "1.0.29",
+  "version": "1.0.30",
   "description": "本地运行的弱电工程智能报价工作台",
   "private": true,
   "main": "electron-main.cjs",

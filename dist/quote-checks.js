@@ -1,5 +1,5 @@
 /* 报价复核规则由本地服务和报价页面共用。只返回核对提示，不改工程量。 */
-function quoteChecks(items, requirement=''){
+function quoteChecks(items, requirement='', market={}){
   const findings=[];
   function issue(group, message, rows=[]){
     findings.push({group,message,rows});
@@ -26,8 +26,31 @@ function quoteChecks(items, requirement=''){
   const has=re=>names.some(n=>re.test(n));
   const context=[requirement,...names].join(' ');
   const check=(pattern,label)=>{if(!has(pattern))issue('范围',label)};
+  const scope=market?.scope||'按需求判断';
+  const supply=scope==='仅供货'||(scope==='按需求判断'&&/仅供货|仅设备|不含施工|甲方施工/.test(requirement));
+  const maintenance=scope==='运维服务'||(scope==='按需求判断'&&/运维项目|维护服务|维保项目/.test(requirement));
+  const turnkey=scope==='包工包料'||(scope==='按需求判断'&&/交钥匙|包工包料|总包/.test(requirement));
+  if(supply||turnkey)check(/运输|运杂|物流|配送|装卸/,'按交货地点核实运输、装卸和二次搬运是否已含。');
+  if(supply&&has(/安装费|调试费|安装调试|安装、布线/))issue('范围','当前为仅供货，请核对清单中单列的安装调试费。');
+  if(turnkey){
+    check(/验收|培训|移交/,'核对检测验收、培训及竣工资料移交费用。');
+    check(/备件|备品|售后|质保/,'核实质保期、备品备件及售后响应是否已计入综合价。');
+  }
+  if(maintenance){
+    check(/巡检|检修|故障|维修|维保|运维/,'核实巡检频次、故障响应时限、驻场与人工费用。');
+    check(/备件|更换|备品/,'确认设备维修更换和备件由哪一方承担，避免与免费质保重叠。');
+    if(!market?.months&&!/[0-9]+ *(?:个?月|年)/.test(requirement))issue('范围','未明确服务期，请核对起止日期和计费月数。');
+  }
+  if(maintenance||/专线|租赁|网络租用/.test(context)){
+    check(/专线费|专线租|线路租|网络租|链路租/,'确认运营商专线按条、按月还是包年计费，核对开通费和甲方直付部分。');
+    if(/视频|监控|前端|管道|室外/.test(context))check(/电费|管道租/,'核对前端电费和管道租赁由谁承担。');
+  }
+  if(/国标接入|28181|平台接入|平台对接|联网对接|平台扩容/.test(context)){
+    check(/接入授权|许可|通道授权|点位授权/,'核对平台现有授权余量、增购通道和授权期限。');
+    check(/平台对接|联调|接入调试/,'核对原平台厂商配合、接口联调和接入验收的费用边界。');
+  }
   if(/监控|摄像机|摄像头|球机|枪机|视频安防/.test(context)){
-    if(!/仅供货|仅设备|不含施工|甲方施工/.test(requirement)){
+    if(!supply&&!maintenance){
       check(/调试|联调|安装|施工/,'确认安装、调试、验收和移交是否含在设备综合价内。');
       if(/室外|户外|周界|立杆|园区|道路/.test(context)){
         check(/设备箱|防水箱|配电箱|控制箱|抱杆箱/,'核对室外设备箱、供电及防水接头是否已含。');
@@ -41,7 +64,7 @@ function quoteChecks(items, requirement=''){
         check(/光模块|收发器|光口/,'确认链路两端光接口及模块是否随设备提供。');
       }
     }
-    if(/录像|保存|存储/.test(requirement)&&!/利旧存储|云存储|不录像/.test(requirement))
+    if(!maintenance&&/录像|保存|存储/.test(requirement)&&!/利旧存储|云存储|不录像/.test(requirement))
       check(/硬盘(?!录像机)|存储阵列|存储服务器|云存储|存储卡|磁盘阵列/,'有录像需求，未见独立存储介质，请确认内置盘、利旧或另购。');
   }
   if(has(/安装.*布线|布线.*安装|包工包料/)&&has(/线路敷设|穿线费|布线费|网线敷设/))
